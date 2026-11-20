@@ -73,6 +73,11 @@ extension CassandraClient {
         /// Add a raw statement to this batch. Use this for non-prepared CQL statements only.
         /// For prepared statements, use ``add(prepared:parameters:options:)`` instead.
         public mutating func add(statement: Statement) throws {
+            // UDT parameters are only bound when a statement is executed through a session.
+            // Adding one here would send it without its UDT values.
+            guard !statement.needsUDTBinding else {
+                throw CassandraClient.Error.badParams("UDT parameters are not supported in batches")
+            }
             try checkResult {
                 cass_batch_add_statement(self.rawPointer, statement.rawPointer)
             }
@@ -85,6 +90,9 @@ extension CassandraClient {
             parameters: [Statement.Value],
             options: Statement.Options = .init()
         ) throws {
+            guard !parameters.contains(where: { $0.isUDT }) else {
+                throw CassandraClient.Error.badParams("UDT parameters are not supported in batches")
+            }
             guard let resolver = self.resolver else {
                 throw CassandraClient.Error.encryptionConfigError(
                     "Batch resolver not configured — use session.batch { } to get automatic encryption support"
