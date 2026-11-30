@@ -13,7 +13,6 @@
 //===----------------------------------------------------------------------===//
 
 import Foundation
-import Logging
 import XCTest
 
 @testable import CassandraClient
@@ -121,15 +120,15 @@ final class DecimalConversionTests: XCTestCase {
 }
 
 final class DecimalTests: XCTestCase {
-    var cassandraClient: CassandraClient!
-    var configuration: CassandraClient.Configuration!
+    var running: RunningClient!
+    var cassandraClient: CassandraClient { self.running.client }
 
     override func setUp() async throws {
         try await super.setUp()
 
         let env = ProcessInfo.processInfo.environment
         let keyspace = env["CASSANDRA_KEYSPACE"] ?? "test"
-        self.configuration = CassandraClient.Configuration(
+        var configuration = CassandraClient.Configuration(
             contactPointsProvider: { callback in
                 callback(.success([env["CASSANDRA_HOST"] ?? "127.0.0.1"]))
             },
@@ -137,37 +136,30 @@ final class DecimalTests: XCTestCase {
             protocolVersion: .v3
         )
         if let username = env["CASSANDRA_USER"], let password = env["CASSANDRA_PASSWORD"] {
-            self.configuration.authenticator = CassandraClient.PasswordAuthenticator(
+            configuration.authenticator = CassandraClient.PasswordAuthenticator(
                 username: username,
                 password: password
             )
         }
-        self.configuration.keyspace = keyspace
-        self.configuration.requestTimeout = .milliseconds(24_000)
-        self.configuration.connectTimeout = .milliseconds(10_000)
+        configuration.keyspace = keyspace
+        configuration.requestTimeout = .milliseconds(24_000)
+        configuration.connectTimeout = .milliseconds(10_000)
 
-        var logger = Logger(label: "test")
-        logger.logLevel = .debug
-
-        self.cassandraClient = CassandraClient(configuration: self.configuration, logger: logger)
-        try await self.cassandraClient.withSession(keyspace: .none) { session in
-            try await session.run(
-                "create keyspace if not exists \(keyspace) with replication = { 'class' : 'SimpleStrategy', 'replication_factor' : 1 }"
-            )
-        }
+        try await createKeyspace(keyspace, configuration: configuration)
+        self.running = RunningClient(configuration: configuration)
     }
 
     override func tearDown() async throws {
         try await super.tearDown()
-        try await self.cassandraClient.shutdownAsync()
-        self.cassandraClient = nil
+        try await self.running?.stop()
+        self.running = nil
     }
 
     // MARK: - Integration tests
 
     func testScalarRoundtrip() async throws {
         let tableName = "test_\(DispatchTime.now().uptimeNanoseconds)"
-        try await self.cassandraClient.run(
+        try await self.cassandraClient.execute(
             "create table \(tableName) (id int primary key, amount decimal)"
         )
 
@@ -177,7 +169,7 @@ final class DecimalTests: XCTestCase {
             (3, nil),
         ]
         for (id, amount) in values {
-            try await self.cassandraClient.run(
+            try await self.cassandraClient.execute(
                 "insert into \(tableName) (id, amount) values (?, ?)",
                 parameters: [.int32(id), amount.map { .decimal($0) } ?? .null]
             )
@@ -195,12 +187,12 @@ final class DecimalTests: XCTestCase {
 
     func testListRoundtrip() async throws {
         let tableName = "test_\(DispatchTime.now().uptimeNanoseconds)"
-        try await self.cassandraClient.run(
+        try await self.cassandraClient.execute(
             "create table \(tableName) (id int primary key, amounts list<decimal>)"
         )
 
         let amounts = [Decimal(string: "1.1")!, Decimal(string: "-2.22")!, Decimal(string: "300")!]
-        try await self.cassandraClient.run(
+        try await self.cassandraClient.execute(
             "insert into \(tableName) (id, amounts) values (?, ?)",
             parameters: [.int32(1), .decimalArray(amounts)]
         )
@@ -221,7 +213,7 @@ final class DecimalTests: XCTestCase {
         }
 
         let tableName = "test_\(DispatchTime.now().uptimeNanoseconds)"
-        try await self.cassandraClient.run(
+        try await self.cassandraClient.execute(
             "create table \(tableName) (id int primary key, amount decimal, amounts list<decimal>)"
         )
 
@@ -230,7 +222,7 @@ final class DecimalTests: XCTestCase {
             amount: Decimal(string: "42.42")!,
             amounts: [Decimal(string: "0.5")!, Decimal(string: "-1.25")!]
         )
-        try await self.cassandraClient.run(
+        try await self.cassandraClient.execute(
             "insert into \(tableName) (id, amount, amounts) values (?, ?, ?)",
             parameters: [.int32(expected.id), .decimal(expected.amount), .decimalArray(expected.amounts)]
         )
