@@ -14,7 +14,6 @@
 
 import Foundation
 import Logging
-import NIO
 import XCTest
 
 @testable import CassandraClient
@@ -125,8 +124,8 @@ final class DecimalTests: XCTestCase {
     var cassandraClient: CassandraClient!
     var configuration: CassandraClient.Configuration!
 
-    override func setUp() {
-        super.setUp()
+    override func setUp() async throws {
+        try await super.setUp()
 
         let env = ProcessInfo.processInfo.environment
         let keyspace = env["CASSANDRA_KEYSPACE"] ?? "test"
@@ -151,31 +150,26 @@ final class DecimalTests: XCTestCase {
         logger.logLevel = .debug
 
         self.cassandraClient = CassandraClient(configuration: self.configuration, logger: logger)
-        XCTAssertNoThrow(
-            try self.cassandraClient.withSession(keyspace: .none) { session in
-                try session
-                    .run(
-                        "create keyspace if not exists \(keyspace) with replication = { 'class' : 'SimpleStrategy', 'replication_factor' : 1 }"
-                    )
-                    .wait()
-            }
-        )
+        try await self.cassandraClient.withSession(keyspace: .none) { session in
+            try await session.run(
+                "create keyspace if not exists \(keyspace) with replication = { 'class' : 'SimpleStrategy', 'replication_factor' : 1 }"
+            )
+        }
     }
 
-    override func tearDown() {
-        super.tearDown()
-
-        XCTAssertNoThrow(try self.cassandraClient.shutdown())
-        self.cassandraClient = nil  // FIXME: for tsan
+    override func tearDown() async throws {
+        try await super.tearDown()
+        try await self.cassandraClient.shutdownAsync()
+        self.cassandraClient = nil
     }
 
     // MARK: - Integration tests
 
-    func testScalarRoundtrip() throws {
+    func testScalarRoundtrip() async throws {
         let tableName = "test_\(DispatchTime.now().uptimeNanoseconds)"
-        try self.cassandraClient.run(
+        try await self.cassandraClient.run(
             "create table \(tableName) (id int primary key, amount decimal)"
-        ).wait()
+        )
 
         let values: [(Int32, Foundation.Decimal?)] = [
             (1, Decimal(string: "123.45")),
@@ -183,43 +177,43 @@ final class DecimalTests: XCTestCase {
             (3, nil),
         ]
         for (id, amount) in values {
-            try self.cassandraClient.run(
+            try await self.cassandraClient.run(
                 "insert into \(tableName) (id, amount) values (?, ?)",
                 parameters: [.int32(id), amount.map { .decimal($0) } ?? .null]
-            ).wait()
+            )
         }
 
         for (id, amount) in values {
-            let rows = try self.cassandraClient.query(
+            let rows = try await self.cassandraClient.query(
                 "select amount from \(tableName) where id = ?",
                 parameters: [.int32(id)]
-            ).wait()
+            )
             let read = try XCTUnwrap(rows.first).column("amount")?.decimal
             XCTAssertEqual(read, amount, "mismatch for id \(id)")
         }
     }
 
-    func testListRoundtrip() throws {
+    func testListRoundtrip() async throws {
         let tableName = "test_\(DispatchTime.now().uptimeNanoseconds)"
-        try self.cassandraClient.run(
+        try await self.cassandraClient.run(
             "create table \(tableName) (id int primary key, amounts list<decimal>)"
-        ).wait()
+        )
 
         let amounts = [Decimal(string: "1.1")!, Decimal(string: "-2.22")!, Decimal(string: "300")!]
-        try self.cassandraClient.run(
+        try await self.cassandraClient.run(
             "insert into \(tableName) (id, amounts) values (?, ?)",
             parameters: [.int32(1), .decimalArray(amounts)]
-        ).wait()
+        )
 
-        let rows = try self.cassandraClient.query(
+        let rows = try await self.cassandraClient.query(
             "select amounts from \(tableName) where id = ?",
             parameters: [.int32(1)]
-        ).wait()
+        )
         let read = try XCTUnwrap(try XCTUnwrap(rows.first).column("amounts")?.decimalArray)
         XCTAssertEqual(read, amounts)
     }
 
-    func testCodableDecode() throws {
+    func testCodableDecode() async throws {
         struct Model: Codable, Equatable {
             let id: Int32
             let amount: Foundation.Decimal
@@ -227,24 +221,24 @@ final class DecimalTests: XCTestCase {
         }
 
         let tableName = "test_\(DispatchTime.now().uptimeNanoseconds)"
-        try self.cassandraClient.run(
+        try await self.cassandraClient.run(
             "create table \(tableName) (id int primary key, amount decimal, amounts list<decimal>)"
-        ).wait()
+        )
 
         let expected = Model(
             id: 1,
             amount: Decimal(string: "42.42")!,
             amounts: [Decimal(string: "0.5")!, Decimal(string: "-1.25")!]
         )
-        try self.cassandraClient.run(
+        try await self.cassandraClient.run(
             "insert into \(tableName) (id, amount, amounts) values (?, ?, ?)",
             parameters: [.int32(expected.id), .decimal(expected.amount), .decimalArray(expected.amounts)]
-        ).wait()
+        )
 
-        let result: [Model] = try self.cassandraClient.query(
+        let result: [Model] = try await self.cassandraClient.query(
             "select id, amount, amounts from \(tableName) where id = ?",
             parameters: [.int32(1)]
-        ).wait()
+        )
         XCTAssertEqual(result, [expected])
     }
 }
