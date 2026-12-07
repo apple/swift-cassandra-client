@@ -13,21 +13,20 @@
 //===----------------------------------------------------------------------===//
 
 import Foundation
-import Logging
 import XCTest
 
 @testable import CassandraClient
 
 final class UDTTests: XCTestCase {
-    var cassandraClient: CassandraClient!
-    var configuration: CassandraClient.Configuration!
+    var running: RunningClient!
+    var cassandraClient: CassandraClient { self.running.client }
 
     override func setUp() async throws {
         try await super.setUp()
 
         let env = ProcessInfo.processInfo.environment
         let keyspace = env["CASSANDRA_KEYSPACE"] ?? "test"
-        self.configuration = CassandraClient.Configuration(
+        var configuration = CassandraClient.Configuration(
             contactPointsProvider: { callback in
                 callback(.success([env["CASSANDRA_HOST"] ?? "127.0.0.1"]))
             },
@@ -35,30 +34,23 @@ final class UDTTests: XCTestCase {
             protocolVersion: .v3
         )
         if let username = env["CASSANDRA_USER"], let password = env["CASSANDRA_PASSWORD"] {
-            self.configuration.authenticator = CassandraClient.PasswordAuthenticator(
+            configuration.authenticator = CassandraClient.PasswordAuthenticator(
                 username: username,
                 password: password
             )
         }
-        self.configuration.keyspace = keyspace
-        self.configuration.requestTimeout = .milliseconds(24_000)
-        self.configuration.connectTimeout = .milliseconds(10_000)
+        configuration.keyspace = keyspace
+        configuration.requestTimeout = .milliseconds(24_000)
+        configuration.connectTimeout = .milliseconds(10_000)
 
-        var logger = Logger(label: "test")
-        logger.logLevel = .debug
-
-        self.cassandraClient = CassandraClient(configuration: self.configuration, logger: logger)
-        try await self.cassandraClient.withSession(keyspace: .none) { session in
-            try await session.run(
-                "create keyspace if not exists \(keyspace) with replication = { 'class' : 'SimpleStrategy', 'replication_factor' : 1 }"
-            )
-        }
+        try await createKeyspace(keyspace, configuration: configuration)
+        self.running = RunningClient(configuration: configuration)
     }
 
     override func tearDown() async throws {
         try await super.tearDown()
-        try await self.cassandraClient.shutdownAsync()
-        self.cassandraClient = nil
+        try await self.running?.stop()
+        self.running = nil
     }
 
     private func uniqueSuffix() -> String {
@@ -67,7 +59,7 @@ final class UDTTests: XCTestCase {
 
     private func makeType() async throws -> String {
         let typeName = "udt_test_\(self.uniqueSuffix())"
-        try await self.cassandraClient.run(
+        try await self.cassandraClient.execute(
             "create type \(typeName) (a text, b int, c double, d boolean)"
         )
         return typeName
@@ -88,7 +80,7 @@ final class UDTTests: XCTestCase {
     func testListRoundtrip() async throws {
         let typeName = try await self.makeType()
         let tableName = "test_\(self.uniqueSuffix())"
-        try await self.cassandraClient.run(
+        try await self.cassandraClient.execute(
             "create table \(tableName) (id uuid primary key, items list<frozen<\(typeName)>>)"
         )
 
@@ -97,7 +89,7 @@ final class UDTTests: XCTestCase {
             Self.value(a: "first", b: 1, c: 1.5, d: true, typeName: typeName),
             Self.value(a: nil, b: 2, c: 2.5, d: false, typeName: typeName),
         ]
-        try await self.cassandraClient.run(
+        try await self.cassandraClient.execute(
             "insert into \(tableName) (id, items) values (?, ?)",
             parameters: [.uuid(id), .udtArray(items)]
         )
@@ -121,12 +113,12 @@ final class UDTTests: XCTestCase {
     func testScalarRoundtrip() async throws {
         let typeName = try await self.makeType()
         let tableName = "test_\(self.uniqueSuffix())"
-        try await self.cassandraClient.run(
+        try await self.cassandraClient.execute(
             "create table \(tableName) (id uuid primary key, item frozen<\(typeName)>)"
         )
 
         let id = UUID()
-        try await self.cassandraClient.run(
+        try await self.cassandraClient.execute(
             "insert into \(tableName) (id, item) values (?, ?)",
             parameters: [.uuid(id), .udt(Self.value(a: "solo", b: 7, c: 3.25, d: true, typeName: typeName))]
         )
@@ -146,12 +138,12 @@ final class UDTTests: XCTestCase {
     func testNullHandling() async throws {
         let typeName = try await self.makeType()
         let tableName = "test_\(self.uniqueSuffix())"
-        try await self.cassandraClient.run(
+        try await self.cassandraClient.execute(
             "create table \(tableName) (id uuid primary key, item frozen<\(typeName)>, items list<frozen<\(typeName)>>)"
         )
 
         let id = UUID()
-        try await self.cassandraClient.run(
+        try await self.cassandraClient.execute(
             "insert into \(tableName) (id) values (?)",
             parameters: [.uuid(id)]
         )
@@ -169,7 +161,7 @@ final class UDTTests: XCTestCase {
     func testMapRoundtrip() async throws {
         let typeName = try await self.makeType()
         let tableName = "test_\(self.uniqueSuffix())"
-        try await self.cassandraClient.run(
+        try await self.cassandraClient.execute(
             "create table \(tableName) (id uuid primary key, items map<text, frozen<\(typeName)>>)"
         )
 
@@ -177,7 +169,7 @@ final class UDTTests: XCTestCase {
         let items = [
             "one": Self.value(a: "x", b: 10, c: 1.0, d: false, typeName: typeName)
         ]
-        try await self.cassandraClient.run(
+        try await self.cassandraClient.execute(
             "insert into \(tableName) (id, items) values (?, ?)",
             parameters: [.uuid(id), .stringUDTMap(items)]
         )
@@ -196,13 +188,13 @@ final class UDTTests: XCTestCase {
     func testUnknownTypeNameThrows() async throws {
         let typeName = try await self.makeType()
         let tableName = "test_\(self.uniqueSuffix())"
-        try await self.cassandraClient.run(
+        try await self.cassandraClient.execute(
             "create table \(tableName) (id uuid primary key, items list<frozen<\(typeName)>>)"
         )
 
         // Built inside the autoclosure: a captured non-Sendable value can't be passed as `sending`.
         await assertThrowsErrorAsync(
-            try await self.cassandraClient.run(
+            try await self.cassandraClient.execute(
                 "insert into \(tableName) (id, items) values (?, ?)",
                 parameters: [
                     .uuid(UUID()),
@@ -226,12 +218,12 @@ final class UDTTests: XCTestCase {
 
         let typeName = try await self.makeType()
         let tableName = "test_\(self.uniqueSuffix())"
-        try await self.cassandraClient.run(
+        try await self.cassandraClient.execute(
             "create table \(tableName) (id uuid primary key, items list<frozen<\(typeName)>>)"
         )
 
         let id = UUID()
-        try await self.cassandraClient.run(
+        try await self.cassandraClient.execute(
             "insert into \(tableName) (id, items) values (?, ?)",
             parameters: [
                 .uuid(id),
@@ -263,11 +255,11 @@ final class UDTTests: XCTestCase {
 
     func testDateFieldRoundtrip() async throws {
         let typeName = "udt_date_\(self.uniqueSuffix())"
-        try await self.cassandraClient.run(
+        try await self.cassandraClient.execute(
             "create type \(typeName) (a text, when timestamp)"
         )
         let tableName = "test_\(self.uniqueSuffix())"
-        try await self.cassandraClient.run(
+        try await self.cassandraClient.execute(
             "create table \(tableName) (id uuid primary key, item frozen<\(typeName)>)"
         )
 
@@ -278,7 +270,7 @@ final class UDTTests: XCTestCase {
             typeName: typeName,
             fields: [("a", .string("dated")), ("when", .date(when))]
         )
-        try await self.cassandraClient.run(
+        try await self.cassandraClient.execute(
             "insert into \(tableName) (id, item) values (?, ?)",
             parameters: [.uuid(id), .udt(udt)]
         )
@@ -295,11 +287,11 @@ final class UDTTests: XCTestCase {
 
     func testDecimalFieldRoundtrip() async throws {
         let typeName = "udt_decimal_\(self.uniqueSuffix())"
-        try await self.cassandraClient.run(
+        try await self.cassandraClient.execute(
             "create type \(typeName) (a text, price decimal)"
         )
         let tableName = "test_\(self.uniqueSuffix())"
-        try await self.cassandraClient.run(
+        try await self.cassandraClient.execute(
             "create table \(tableName) (id uuid primary key, item frozen<\(typeName)>)"
         )
 
@@ -309,7 +301,7 @@ final class UDTTests: XCTestCase {
             typeName: typeName,
             fields: [("a", .string("priced")), ("price", .decimal(price))]
         )
-        try await self.cassandraClient.run(
+        try await self.cassandraClient.execute(
             "insert into \(tableName) (id, item) values (?, ?)",
             parameters: [.uuid(id), .udt(udt)]
         )
@@ -339,7 +331,7 @@ final class UDTTests: XCTestCase {
     func testPreparedRoundtrip() async throws {
         let typeName = try await self.makeType()
         let tableName = "test_\(self.uniqueSuffix())"
-        try await self.cassandraClient.run(
+        try await self.cassandraClient.execute(
             "create table \(tableName) (id uuid primary key, items list<frozen<\(typeName)>>)"
         )
 
