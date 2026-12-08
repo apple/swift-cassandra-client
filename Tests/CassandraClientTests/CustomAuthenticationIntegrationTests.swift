@@ -13,7 +13,7 @@
 //===----------------------------------------------------------------------===//
 
 import Foundation
-import NIOConcurrencyHelpers
+import Synchronization
 import XCTest
 
 @testable import CassandraClient
@@ -216,13 +216,13 @@ final class CustomAuthenticationIntegrationTests: XCTestCase {
     /// After a connect/query/close, the retained authenticator box is released — its `deinit` runs — showing
     /// the driver's data-cleanup fired on teardown. Proves release on normal teardown only.
     func testBoxReleasedOnSessionTeardown() async throws {
-        let deinitCounter = NIOLockedValueBox<Int>(0)
+        let deinitCounter = Mutex(0)
 
         func connectQueryAndShutdown() async throws {
             let authenticator = DeinitCountingAuthenticator(
                 username: Self.validUsername,
                 password: Self.validPassword,
-                deinitCounter: deinitCounter
+                onDeinit: { deinitCounter.withLock { $0 += 1 } }
             )
             var configuration = self.makeConfiguration()
             configuration.authenticator = authenticator
@@ -235,11 +235,11 @@ final class CustomAuthenticationIntegrationTests: XCTestCase {
 
         // The data-cleanup trampoline may run on a driver thread during teardown, so poll briefly.
         let deadline = Date().addingTimeInterval(5)
-        while deinitCounter.withLockedValue({ $0 }) == 0, Date() < deadline {
+        while deinitCounter.withLock({ $0 }) == 0, Date() < deadline {
             try await Task.sleep(for: .milliseconds(50))
         }
         XCTAssertEqual(
-            deinitCounter.withLockedValue { $0 },
+            deinitCounter.withLock { $0 },
             1,
             "the authenticator box must be released exactly once when the driver destroys its provider"
         )
