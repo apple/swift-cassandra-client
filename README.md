@@ -84,14 +84,25 @@ client's log records. Pass `logger:` to a request to use a different logger.
 
 ## TLS
 
-TLS is off by default (`transportSecurity` is `.plaintext`). To turn it on, set `transportSecurity` to `.tls(_:)` and give it the PEM-encoded certificates to trust:
+TLS is off by default (`transportSecurity` is `.plaintext`). To turn it on, set `transportSecurity` to `.tls(_:)` and give it the certificates to trust, as `X509.Certificate` values from [swift-certificates](https://github.com/apple/swift-certificates):
 
 ```swift
   var configuration = CassandraClient.Configuration(...)
   var tls = CassandraClient.Configuration.TLS()
-  tls.trustedCertificates = [certificate]
+  tls.trustedCertificates = [try Certificate(pemEncoded: caPEM)]
   configuration.transportSecurity = .tls(tls)
 ```
+
+To present a client certificate, set `clientCredentials` to the certificate chain, the client certificate first, and its private key. The key is PEM text with its password if it is encrypted, or a `Certificate.PrivateKey`:
+
+```swift
+  tls.clientCredentials = try .init(
+      certificateChain: [try Certificate(pemEncoded: clientPEM)],
+      privateKey: .encryptedPEM(keyPEM, password: keyPassword)
+  )
+```
+
+Certificates must be strict DER encodings, as `X509.Certificate` requires. A certificate that only looser parsers accept is refused when it is read.
 
 ### If you are upgrading
 

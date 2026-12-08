@@ -13,6 +13,7 @@
 //===----------------------------------------------------------------------===//
 
 import CDataStaxDriver
+import X509
 import XCTest
 
 @testable import CassandraClient
@@ -30,6 +31,75 @@ final class TLSConfigurationTests: XCTestCase {
             contactPointsProvider: { callback in callback(.success(["127.0.0.1"])) },
             port: 9042,
             protocolVersion: .v3
+        )
+    }
+
+    // MARK: - Credentials
+
+    private func makeTLS(
+        identity: TLSTestIdentity,
+        chain: [X509.Certificate]? = nil,
+        key: CassandraClient.Configuration.TLS.PrivateKey? = nil
+    )
+        throws -> CassandraClient.Configuration.TLS
+    {
+        var tls = CassandraClient.Configuration.TLS()
+        tls.trustedCertificates = [identity.certificate]
+        tls.clientCredentials = try .init(
+            certificateChain: chain ?? [identity.certificate],
+            privateKey: key ?? .pem(identity.privateKeyPEM)
+        )
+        return tls
+    }
+
+    /// The driver accepts the PEM written from the typed certificate and the key's PEM text.
+    func testCredentialsLoadIntoDriverContext() throws {
+        let identity = try TLSTestIdentity()
+        XCTAssertNoThrow(try self.makeTLS(identity: identity).makeTLSContext())
+    }
+
+    /// A chain of several certificates, the client certificate first, loads as one PEM string.
+    func testCertificateChainOfSeveralCertificatesLoads() throws {
+        let leaf = try TLSTestIdentity(commonName: "leaf")
+        let other = try TLSTestIdentity(commonName: "other")
+        let tls = try self.makeTLS(identity: leaf, chain: [leaf.certificate, other.certificate])
+        XCTAssertNoThrow(try tls.makeTLSContext())
+    }
+
+    /// The string handed to the driver holds the whole chain in order, each block ending in a newline, so a
+    /// truncated or reordered chain would not match.
+    func testCertificateChainPEMKeepsOrderAndEndsEachBlockWithNewline() throws {
+        let leaf = try TLSTestIdentity(commonName: "leaf")
+        let other = try TLSTestIdentity(commonName: "other")
+        let credentials = try CassandraClient.Configuration.TLS.ClientCredentials(
+            certificateChain: [leaf.certificate, other.certificate],
+            privateKey: .pem(leaf.privateKeyPEM)
+        )
+        XCTAssertEqual(try credentials.certificateChainPEM(), leaf.certificatePEM + "\n" + other.certificatePEM + "\n")
+    }
+
+    /// A `swift-certificates` private key is written to PEM when the key value is made.
+    func testKeyFromCertificatePrivateKeyLoads() throws {
+        let identity = try TLSTestIdentity()
+        let tls = try self.makeTLS(identity: identity, key: try .init(identity.privateKey))
+        XCTAssertNoThrow(try tls.makeTLSContext())
+    }
+
+    /// Negative control: text that is not a private key is refused, so the tests above would fail if the
+    /// PEM handed to the driver were wrong.
+    func testInvalidKeyTextIsRefused() throws {
+        let identity = try TLSTestIdentity()
+        let tls = try self.makeTLS(identity: identity, key: .pem("not a key"))
+        XCTAssertThrowsError(try tls.makeTLSContext())
+    }
+
+    func testEmptyCertificateChainThrows() throws {
+        let identity = try TLSTestIdentity()
+        XCTAssertThrowsError(
+            try CassandraClient.Configuration.TLS.ClientCredentials(
+                certificateChain: [],
+                privateKey: .pem(identity.privateKeyPEM)
+            )
         )
     }
 

@@ -16,6 +16,7 @@ import Configuration
 import Logging
 import Synchronization
 import Testing
+import X509
 
 @testable import CassandraClient
 
@@ -112,6 +113,9 @@ struct SwiftConfigurationTests {
 
     @Test
     func allPropertiesAreSetFromConfig() throws {
+        let trustedOne = try TLSTestIdentity(commonName: "one")
+        let trustedTwo = try TLSTestIdentity(commonName: "two")
+        let client = try TLSTestIdentity(commonName: "client")
         let config = try self.makeConfiguration([
             "contactPoints": .init(.stringArray(["localhost", "192.168.1.1"]), isSecret: false),
             "port": 9043,
@@ -149,11 +153,14 @@ struct SwiftConfigurationTests {
             "metricsSessionName": "primary",
 
             "tls.enabled": true,
-            "tls.trustedCertificates": .init(.stringArray(["cert-one", "cert-two"]), isSecret: false),
+            "tls.trustedCertificates": .init(
+                .stringArray([trustedOne.certificatePEM, trustedTwo.certificatePEM]),
+                isSecret: false
+            ),
             "tls.certificateVerification": "fullVerification",
-            "tls.certificate": "client-cert",
-            "tls.privateKey": "client-key",
-            "tls.privateKeyPassword": "key-password",
+            "tls.certificate": .init(.string(client.certificatePEM), isSecret: false),
+            "tls.privateKey": .init(.string("client-key"), isSecret: true),
+            "tls.privateKeyPassword": .init(.string("key-password"), isSecret: true),
 
             "loadBalancingStrategy.strategy": "dataCenterAware",
             "loadBalancingStrategy.localDataCenter": "dc1",
@@ -200,10 +207,10 @@ struct SwiftConfigurationTests {
         #expect(config.metricsSessionName == "primary")
 
         let tls = try #require(config.transportSecurity.tls)
-        #expect(tls.trustedCertificates == ["cert-one", "cert-two"])
+        #expect(tls.trustedCertificates == [trustedOne.certificate, trustedTwo.certificate])
         #expect(tls.certificateVerification == .fullVerification)
-        #expect(tls.clientCredentials?.certificate == "client-cert")
-        #expect(tls.clientCredentials?.privateKey.key == "client-key")
+        #expect(tls.clientCredentials?.certificateChain == [client.certificate])
+        #expect(tls.clientCredentials?.privateKey.pemText == "client-key")
         #expect(tls.clientCredentials?.privateKey.password == "key-password")
 
         #expect(config.loadBalancingStrategy == .dataCenterAware(.init(localDataCenter: "dc1")))
@@ -511,17 +518,109 @@ struct SwiftConfigurationTests {
         #expect(tls.clientCredentials == nil)
     }
 
+    /// A key that is not encrypted needs no password.
     @Test
-    func tlsPrivateKeyWithoutPasswordThrows() {
-        do {
-            _ = try self.makeConfiguration(adding: [
-                "tls.enabled": true, "tls.certificate": "client-cert", "tls.privateKey": "client-key",
-            ]
-            )
-            Issue.record("expected a throw")
-        } catch {
-            #expect(String(describing: error).contains("privateKeyPassword"), "\(error)")
+    func tlsPrivateKeyWithoutPasswordIsAccepted() throws {
+        let client = try TLSTestIdentity()
+        let config = try self.makeConfiguration(adding: [
+            "tls.enabled": true,
+            "tls.certificate": .init(.string(client.certificatePEM), isSecret: false),
+            "tls.privateKey": .init(.string(client.privateKeyPEM), isSecret: true),
+        ])
+        let credentials = try #require(config.transportSecurity.tls?.clientCredentials)
+        #expect(credentials.privateKey.password == nil)
+        #expect(credentials.privateKey.pemText == client.privateKeyPEM)
+    }
+
+    /// `tls.certificate` holds the whole chain, the client certificate first, and keeps its order.
+    @Test
+    func tlsCertificateChainKeepsOrder() throws {
+        let leaf = try TLSTestIdentity(commonName: "leaf")
+        let intermediate = try TLSTestIdentity(commonName: "intermediate")
+        let config = try self.makeConfiguration(adding: [
+            "tls.enabled": true,
+            "tls.certificate": .init(
+                .string(leaf.certificatePEM + "\n" + intermediate.certificatePEM + "\n"),
+                isSecret: false
+            ),
+            "tls.privateKey": .init(.string(leaf.privateKeyPEM), isSecret: true),
+        ])
+        let chain = try #require(config.transportSecurity.tls?.clientCredentials?.certificateChain)
+        #expect(chain == [leaf.certificate, intermediate.certificate])
+    }
+
+    /// One `tls.trustedCertificates` entry may hold a bundle; every certificate in it is loaded.
+    @Test
+    func tlsTrustedCertificateBundleLoadsEveryCertificate() throws {
+        let one = try TLSTestIdentity(commonName: "one")
+        let two = try TLSTestIdentity(commonName: "two")
+        let config = try self.makeConfiguration(adding: [
+            "tls.enabled": true,
+            "tls.trustedCertificates": .init(
+                .stringArray([one.certificatePEM + "\n" + two.certificatePEM + "\n"]),
+                isSecret: false
+            ),
+        ])
+        #expect(config.transportSecurity.tls?.trustedCertificates == [one.certificate, two.certificate])
+    }
+
+    /// The driver ignores trailing whitespace on PEM lines, so the reader accepts it too.
+    @Test
+    func tlsCertificateWithTrailingWhitespaceIsAccepted() throws {
+        let identity = try TLSTestIdentity()
+        let padded = identity.certificatePEM.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { $0 + "  " }.joined(separator: "\r\n")
+        let config = try self.makeConfiguration(adding: [
+            "tls.enabled": true,
+            "tls.trustedCertificates": .init(.stringArray([padded]), isSecret: false),
+        ])
+        #expect(config.transportSecurity.tls?.trustedCertificates == [identity.certificate])
+    }
+
+    /// An encrypted key with no password is refused when the configuration is read, naming the key to set.
+    @Test(
+        arguments: [
+            "-----BEGIN ENCRYPTED PRIVATE KEY-----\nAAAA\n-----END ENCRYPTED PRIVATE KEY-----\n",
+            "-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,00\n\nAAAA\n-----END RSA PRIVATE KEY-----\n",
+        ]
+    )
+    func tlsEncryptedPrivateKeyWithoutPasswordThrows(key: String) throws {
+        let client = try TLSTestIdentity()
+        let error = try #require(throws: CassandraClient.ConfigurationError.self) {
+            try self.makeConfiguration(adding: [
+                "tls.enabled": true,
+                "tls.certificate": .init(.string(client.certificatePEM), isSecret: false),
+                "tls.privateKey": .init(.string(key), isSecret: true),
+            ])
         }
+        #expect(String(describing: error).contains("privateKeyPassword"), "\(error)")
+    }
+
+    /// A header value that contains the word ENCRYPTED does not make an unencrypted key encrypted.
+    @Test
+    func tlsUnencryptedPrivateKeyMentioningEncryptedIsAccepted() throws {
+        let client = try TLSTestIdentity()
+        let key = "-----BEGIN PRIVATE KEY-----\nfriendlyName: ENCRYPTED-client\nAAAA\n-----END PRIVATE KEY-----\n"
+        let config = try self.makeConfiguration(adding: [
+            "tls.enabled": true,
+            "tls.certificate": .init(.string(client.certificatePEM), isSecret: false),
+            "tls.privateKey": .init(.string(key), isSecret: true),
+        ])
+        #expect(config.transportSecurity.tls?.clientCredentials?.privateKey.password == nil)
+    }
+
+    /// A certificate that is not valid PEM fails when the configuration is read and names the key.
+    @Test
+    func tlsInvalidCertificateThrowsNamingTheKey() throws {
+        let error = try #require(
+            throws: CassandraClient.ConfigurationError.self
+        ) {
+            try self.makeConfiguration(adding: [
+                "tls.enabled": true,
+                "tls.trustedCertificates": .init(.stringArray(["not a certificate"]), isSecret: false),
+            ])
+        }
+        #expect(String(describing: error).contains("trustedCertificates[0]"), "\(error)")
     }
 
     /// A certificate without a key, or a key without a certificate, cannot authenticate the client.

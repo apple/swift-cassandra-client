@@ -13,13 +13,15 @@
 //===----------------------------------------------------------------------===//
 
 import Testing
+import X509
 
 @testable import CassandraClient
 
 struct ConfigurationRedactionTests {
     private static let secrets = ["user-password", "PRIVATE KEY PEM", "key-password"]
 
-    private func makeConfiguration() -> CassandraClient.Configuration {
+    private func makeConfiguration() throws -> CassandraClient.Configuration {
+        let identity = try TLSTestIdentity()
         var configuration = CassandraClient.Configuration(
             contactPointsProvider: { $0(.success(["localhost"])) },
             port: 9042,
@@ -30,9 +32,9 @@ struct ConfigurationRedactionTests {
             password: "user-password"
         )
         var tls = CassandraClient.Configuration.TLS()
-        tls.clientCredentials = .init(
-            certificate: "CERTIFICATE PEM",
-            privateKey: (key: "PRIVATE KEY PEM", password: "key-password")
+        tls.clientCredentials = try .init(
+            certificateChain: [identity.certificate],
+            privateKey: .encryptedPEM("PRIVATE KEY PEM", password: "key-password")
         )
         configuration.transportSecurity = .tls(tls)
         return configuration
@@ -41,8 +43,8 @@ struct ConfigurationRedactionTests {
     /// Every printing path — `description`, `debugDescription` and the `Mirror` that `dump(_:)` walks —
     /// leaves out the passwords and the private key.
     @Test
-    func configurationRedactsSecrets() {
-        let configuration = self.makeConfiguration()
+    func configurationRedactsSecrets() throws {
+        let configuration = try self.makeConfiguration()
         var dumped = ""
         dump(configuration, to: &dumped)
         for rendered in [String(describing: configuration), String(reflecting: configuration), dumped] {
@@ -54,7 +56,7 @@ struct ConfigurationRedactionTests {
 
     @Test
     func tlsRedactsSecrets() throws {
-        let tls = try #require(self.makeConfiguration().transportSecurity.tls)
+        let tls = try #require(try self.makeConfiguration().transportSecurity.tls)
         var dumped = ""
         dump(tls, to: &dumped)
         for rendered in [String(describing: tls), String(reflecting: tls), dumped] {
@@ -67,7 +69,7 @@ struct ConfigurationRedactionTests {
     @Test
     func clientCredentialsRedactSecrets() throws {
         let credentials = try #require(
-            self.makeConfiguration().transportSecurity.tls?.clientCredentials
+            try self.makeConfiguration().transportSecurity.tls?.clientCredentials
         )
         var dumped = ""
         dump(credentials, to: &dumped)

@@ -13,6 +13,8 @@
 //===----------------------------------------------------------------------===//
 
 internal import CDataStaxDriver
+internal import SwiftASN1
+import X509
 
 // TODO: add more config option per C++ cluster impl
 extension CassandraClient {
@@ -569,43 +571,94 @@ extension CassandraClient.Configuration {
 extension CassandraClient.Configuration {
     /// TLS configuration for connections to the cluster.
     public struct TLS: Sendable {
-        /// PEM encoded certificates the peer's certificate chain is validated against. The driver loads no
-        /// system trust anchors, so `nil` fails every verification mode except
-        /// ``CertificateVerification/none``.
-        public var trustedCertificates: [String]?
+        /// Certificates the peer's certificate chain is validated against. The driver loads no system trust
+        /// anchors, so `nil` fails every verification mode except ``CertificateVerification/none``.
+        ///
+        /// Certificates must be strict DER encodings, as `X509.Certificate` requires; a certificate that only
+        /// looser parsers accept cannot be loaded.
+        public var trustedCertificates: [X509.Certificate]?
         /// Verification performed on the peer's certificate. Default ``CertificateVerification/ipAddressVerification``.
         public var certificateVerification: CertificateVerification = .ipAddressVerification
         /// The certificate and private key the client presents to authenticate itself to the server. `nil`
         /// presents none.
         public var clientCredentials: ClientCredentials?
 
-        /// A client certificate and the private key that goes with it.
+        /// A client private key, as PEM text and the password that decrypts it, if it is encrypted.
+        ///
+        /// `description`, `debugDescription` and the `Mirror` hide the key and password.
+        public struct PrivateKey: Sendable, CustomStringConvertible, CustomDebugStringConvertible,
+            CustomReflectable
+        {
+            internal let pemText: String
+            internal let password: String?
+
+            private init(pemText: String, password: String?) {
+                self.pemText = pemText
+                self.password = password
+            }
+
+            /// A key that is not encrypted, given as PEM text and passed to the driver unchanged.
+            public static func pem(_ text: String) -> PrivateKey {
+                PrivateKey(pemText: text, password: nil)
+            }
+
+            /// An encrypted key, given as PEM text with the password that decrypts it. Both are passed to the
+            /// driver unchanged.
+            public static func encryptedPEM(_ text: String, password: String) -> PrivateKey {
+                PrivateKey(pemText: text, password: password)
+            }
+
+            /// A key held as a `swift-certificates` private key, written to PEM text now.
+            ///
+            /// - Throws: If the key has no PEM form, as with a Secure Enclave key.
+            public init(_ key: X509.Certificate.PrivateKey) throws {
+                self.init(pemText: try key.serializeAsPEM().pemString, password: nil)
+            }
+
+            public var description: String { "[\(PrivateKey.self): <redacted>]" }
+
+            public var debugDescription: String { self.description }
+
+            public var customMirror: Mirror { Mirror(self, children: [:]) }
+        }
+
+        /// A client certificate chain and the private key that goes with it.
         public struct ClientCredentials: Sendable, CustomStringConvertible, CustomDebugStringConvertible,
             CustomReflectable
         {
-            /// PEM encoded client certificate chain, starting with the certificate itself.
-            public var certificate: String
-            /// PEM encoded client private key and its password.
-            public var privateKey: (key: String, password: String)
+            /// The client certificate first, followed by the intermediates that lead to the issuer.
+            public private(set) var certificateChain: [X509.Certificate]
+            /// The private key for the first certificate in ``certificateChain``.
+            public var privateKey: PrivateKey
 
             /// Creates client credentials.
             ///
             /// - Parameters:
-            ///   - certificate: PEM encoded client certificate chain, starting with the certificate itself.
-            ///   - privateKey: PEM encoded client private key and its password.
-            public init(certificate: String, privateKey: (key: String, password: String)) {
-                self.certificate = certificate
+            ///   - certificateChain: The client certificate first, followed by its intermediates.
+            ///   - privateKey: The private key for the first certificate.
+            /// - Throws: ``CassandraClient/ConfigurationError`` if `certificateChain` is empty.
+            public init(certificateChain: [X509.Certificate], privateKey: PrivateKey) throws {
+                guard !certificateChain.isEmpty else {
+                    throw CassandraClient.ConfigurationError(message: "'certificateChain' must not be empty")
+                }
+                self.certificateChain = certificateChain
                 self.privateKey = privateKey
             }
 
+            /// The chain as the single PEM string the driver reads: the client certificate first, each block
+            /// ending in a newline.
+            internal func certificateChainPEM() throws -> String {
+                try self.certificateChain.map { try $0.serializeAsPEM().pemString + "\n" }.joined()
+            }
+
             public var description: String {
-                "[\(ClientCredentials.self): private key <redacted>]"
+                "[\(ClientCredentials.self): \(self.certificateChain.count) certificates, private key <redacted>]"
             }
 
             public var debugDescription: String { self.description }
 
             public var customMirror: Mirror {
-                Mirror(self, children: ["privateKey": "<redacted>"])
+                Mirror(self, children: ["certificateChain": self.certificateChain.count, "privateKey": "<redacted>"])
             }
         }
 
@@ -701,15 +754,18 @@ extension CassandraClient.Configuration {
 
             if let trustedCerts = trustedCertificates {
                 for cert in trustedCerts {
-                    try tlsContext.addTrustedCert(cert)
+                    try tlsContext.addTrustedCert(try cert.serializeAsPEM().pemString + "\n")
                 }
             }
 
             tlsContext.setVerifyFlags(self.cassVerifyFlags)
 
             if let credentials = self.clientCredentials {
-                try tlsContext.setCert(credentials.certificate)
-                try tlsContext.setPrivateKey(credentials.privateKey.key, password: credentials.privateKey.password)
+                try tlsContext.setCert(try credentials.certificateChainPEM())
+                try tlsContext.setPrivateKey(
+                    credentials.privateKey.pemText,
+                    password: credentials.privateKey.password ?? ""
+                )
             }
 
             return tlsContext
@@ -735,7 +791,7 @@ extension CassandraClient.Configuration.TLS: CustomStringConvertible, CustomDebu
         Mirror(
             self,
             children: [
-                "trustedCertificates": self.trustedCertificates as Any,
+                "trustedCertificates": self.trustedCertificates?.count ?? 0,
                 "certificateVerification": self.certificateVerification.name,
                 "clientCredentials": self.clientCredentials == nil ? "none" : "<redacted>",
             ]
