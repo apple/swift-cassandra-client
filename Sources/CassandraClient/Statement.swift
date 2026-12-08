@@ -109,13 +109,6 @@ extension CassandraClient {
                     result = value.withUnsafeBufferPointer { buffer in
                         cass_statement_bind_bytes(this.rawPointer, index, buffer.baseAddress, buffer.count)
                     }
-                case .bytesUnsafe(let buffer):
-                    result = cass_statement_bind_bytes(
-                        self.rawPointer,
-                        index,
-                        buffer.baseAddress,
-                        buffer.count
-                    )
                 case .decimal(let value):
                     result = try self.bindDecimal(value, at: index)
                 case .encryptedString(let wrapped, let context):
@@ -496,8 +489,8 @@ extension CassandraClient {
         }
 
         /// Value types
-        public struct Value: CustomStringConvertible {
-            internal enum Backing {
+        public struct Value: Sendable, CustomStringConvertible {
+            internal enum Backing: Sendable {
                 case null
                 case int8(Int8)
                 case int16(Int16)
@@ -513,7 +506,6 @@ extension CassandraClient {
                 case rawDate(daysSinceEpoch: UInt32)
                 case rawTimestamp(millisecondsSinceEpoch: Int64)
                 case bytes([UInt8])
-                case bytesUnsafe(UnsafeBufferPointer<UInt8>)
                 case decimal(Foundation.Decimal)
 
                 case encryptedString(Encrypted<String>, context: EncryptionContext?)
@@ -653,9 +645,9 @@ extension CassandraClient {
             }
             /// A byte array.
             public static func bytes(_ value: [UInt8]) -> Value { Value(backing: .bytes(value)) }
-            /// A byte buffer, copied when the `Statement` is created; it need only stay valid until then.
+            /// A byte buffer, copied immediately; it need only stay valid for the duration of this call.
             public static func bytesUnsafe(_ value: UnsafeBufferPointer<UInt8>) -> Value {
-                Value(backing: .bytesUnsafe(value))
+                Value(backing: .bytes(Array(value)))
             }
             /// A decimal number.
             public static func decimal(_ value: Foundation.Decimal) -> Value { Value(backing: .decimal(value)) }
