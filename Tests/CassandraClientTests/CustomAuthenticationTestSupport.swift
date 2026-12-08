@@ -91,21 +91,21 @@ final class RecordingPlaintextAuthenticator: CassandraClient.Authenticator {
     var onSuccessFired: Bool { self.onSuccessCount > 0 }
 }
 
-/// Increments an external, box-outliving counter in `deinit`, to witness the driver's data-cleanup
+/// Calls `onDeinit` in `deinit`, to witness the driver's data-cleanup
 /// releasing the retained box on session teardown.
 final class DeinitCountingAuthenticator: CassandraClient.Authenticator {
     let username: String
     let password: String
-    private let deinitCounter: LockedBox<Int>
+    private let onDeinit: @Sendable () -> Void
 
-    init(username: String, password: String, deinitCounter: LockedBox<Int>) {
+    init(username: String, password: String, onDeinit: @escaping @Sendable () -> Void) {
         self.username = username
         self.password = password
-        self.deinitCounter = deinitCounter
+        self.onDeinit = onDeinit
     }
 
     deinit {
-        self.deinitCounter.withLock { $0 += 1 }
+        self.onDeinit()
     }
 
     func initialResponse() throws -> [UInt8]? {

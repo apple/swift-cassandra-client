@@ -16,6 +16,7 @@ import CoreMetrics
 import Foundation
 import Logging
 import MetricsTestKit
+import Synchronization
 import XCTest
 
 @testable import CassandraClient
@@ -408,7 +409,7 @@ final class EncryptorTests: XCTestCase {
         let iterations = 100
 
         let group = DispatchGroup()
-        let errors = LockedBox<[Error]>([])
+        let errors = Mutex<[Error]>([])
 
         for i in 0..<iterations {
             group.enter()

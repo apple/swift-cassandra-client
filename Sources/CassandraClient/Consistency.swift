@@ -33,16 +33,27 @@ extension CassandraClient {
 
         private let backing: Backing
 
+        /// Succeeds once any node, including a hinted handoff, has accepted the write. Valid for writes only.
         public static var any: Self { Self(backing: .any) }
+        /// One replica must respond.
         public static var one: Self { Self(backing: .one) }
+        /// Two replicas must respond.
         public static var two: Self { Self(backing: .two) }
+        /// Three replicas must respond.
         public static var three: Self { Self(backing: .three) }
+        /// A quorum of replicas across all data centers must respond.
         public static var quorum: Self { Self(backing: .quorum) }
+        /// Every replica must respond.
         public static var all: Self { Self(backing: .all) }
+        /// A quorum of replicas in the local data center must respond.
         public static var localQuorum: Self { Self(backing: .localQuorum) }
+        /// A quorum of replicas in each data center must respond.
         public static var eachQuorum: Self { Self(backing: .eachQuorum) }
+        /// Linearizable consistency for reads, including any in-progress lightweight transaction commit.
         public static var serial: Self { Self(backing: .serial) }
+        /// As ``serial``, confined to the local data center.
         public static var localSerial: Self { Self(backing: .localSerial) }
+        /// One replica in the local data center must respond.
         public static var localOne: Self { Self(backing: .localOne) }
 
         public var rawValue: String { self.backing.rawValue }
@@ -113,7 +124,9 @@ extension CassandraClient {
 
         private let backing: Backing
 
+        /// Consistency level for the serial (Paxos) phase of a conditional update.
         public static var serial: Self { Self(backing: .serial) }
+        /// As ``serial``, with the Paxos phase confined to the local data center.
         public static var localSerial: Self { Self(backing: .localSerial) }
 
         public var rawValue: String { self.backing.rawValue }

@@ -14,6 +14,7 @@
 
 import Configuration
 import Logging
+import Synchronization
 import Testing
 
 @testable import CassandraClient
@@ -58,7 +59,7 @@ struct SwiftConfigurationTests {
     /// Resolves the contact points the configuration was built with. The provider synthesised from
     /// configuration is synchronous, so the result is available as soon as it returns.
     private func contactPoints(of configuration: CassandraClient.Configuration) throws -> [String] {
-        let result = LockedBox<Result<CassandraClient.Configuration.ContactPoints, Swift.Error>?>(nil)
+        let result = Mutex<Result<CassandraClient.Configuration.ContactPoints, Swift.Error>?>(nil)
         configuration.contactPointsProvider { outcome in
             result.withLock { $0 = outcome }
         }

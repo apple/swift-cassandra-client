@@ -13,6 +13,7 @@
 //===----------------------------------------------------------------------===//
 
 import Foundation
+import Synchronization
 import XCTest
 
 @testable import CassandraClient
@@ -215,13 +216,13 @@ final class CustomAuthenticationIntegrationTests: XCTestCase {
     /// After a connect/query/close, the retained authenticator box is released — its `deinit` runs — showing
     /// the driver's data-cleanup fired on teardown. Proves release on normal teardown only.
     func testBoxReleasedOnSessionTeardown() async throws {
-        let deinitCounter = LockedBox<Int>(0)
+        let deinitCounter = Mutex(0)
 
         func connectQueryAndShutdown() async throws {
             let authenticator = DeinitCountingAuthenticator(
                 username: Self.validUsername,
                 password: Self.validPassword,
-                deinitCounter: deinitCounter
+                onDeinit: { deinitCounter.withLock { $0 += 1 } }
             )
             var configuration = self.makeConfiguration()
             configuration.authenticator = authenticator

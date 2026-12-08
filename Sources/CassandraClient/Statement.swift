@@ -619,218 +619,331 @@ extension CassandraClient {
                 self.backing = backing
             }
 
+            /// A CQL null.
             public static var null: Value { Value(backing: .null) }
+            /// An 8-bit signed integer.
             public static func int8(_ value: Int8) -> Value { Value(backing: .int8(value)) }
+            /// A 16-bit signed integer.
             public static func int16(_ value: Int16) -> Value { Value(backing: .int16(value)) }
+            /// A 32-bit signed integer.
             public static func int32(_ value: Int32) -> Value { Value(backing: .int32(value)) }
+            /// A 64-bit signed integer.
             public static func int64(_ value: Int64) -> Value { Value(backing: .int64(value)) }
+            /// A 32-bit floating-point number.
             public static func float32(_ value: Float32) -> Value { Value(backing: .float32(value)) }
+            /// A 64-bit floating-point number.
             public static func double(_ value: Double) -> Value { Value(backing: .double(value)) }
+            /// A boolean.
             public static func bool(_ value: Bool) -> Value { Value(backing: .bool(value)) }
+            /// A string.
             public static func string(_ value: String) -> Value { Value(backing: .string(value)) }
+            /// A UUID.
             public static func uuid(_ value: Foundation.UUID) -> Value { Value(backing: .uuid(value)) }
+            /// A time-based (version 1) UUID.
             public static func timeuuid(_ value: TimeBasedUUID) -> Value { Value(backing: .timeuuid(value)) }
+            /// A point in time, bound as milliseconds since the Unix epoch.
             public static func date(_ value: Foundation.Date) -> Value { Value(backing: .date(value)) }
+            /// A `date`, bound as the driver's raw unsigned day count, in which 1970-01-01 is 2^31.
             public static func rawDate(daysSinceEpoch: UInt32) -> Value {
                 Value(backing: .rawDate(daysSinceEpoch: daysSinceEpoch))
             }
+            /// A `timestamp`, bound as raw milliseconds since the Unix epoch.
             public static func rawTimestamp(millisecondsSinceEpoch: Int64) -> Value {
                 Value(backing: .rawTimestamp(millisecondsSinceEpoch: millisecondsSinceEpoch))
             }
+            /// A byte array.
             public static func bytes(_ value: [UInt8]) -> Value { Value(backing: .bytes(value)) }
+            /// A byte buffer, copied when the `Statement` is created; it need only stay valid until then.
             public static func bytesUnsafe(_ value: UnsafeBufferPointer<UInt8>) -> Value {
                 Value(backing: .bytesUnsafe(value))
             }
+            /// A decimal number.
             public static func decimal(_ value: Foundation.Decimal) -> Value { Value(backing: .decimal(value)) }
 
+            /// An encrypted `String`, bound as ciphertext.
+            /// Without a `context`, prepared execution with `encryptionTable` supplies one; otherwise binding throws.
             public static func encryptedString(_ value: Encrypted<String>, context: EncryptionContext? = nil) -> Value {
                 Value(backing: .encryptedString(value, context: context))
             }
+            /// An encrypted `[UInt8]`, bound as ciphertext.
+            /// Without a `context`, prepared execution with `encryptionTable` supplies one; otherwise binding throws.
             public static func encryptedBytes(_ value: Encrypted<[UInt8]>, context: EncryptionContext? = nil) -> Value {
                 Value(backing: .encryptedBytes(value, context: context))
             }
+            /// An encrypted `Int32`, bound as ciphertext.
+            /// Without a `context`, prepared execution with `encryptionTable` supplies one; otherwise binding throws.
             public static func encryptedInt32(_ value: Encrypted<Int32>, context: EncryptionContext? = nil) -> Value {
                 Value(backing: .encryptedInt32(value, context: context))
             }
+            /// An encrypted `Int64`, bound as ciphertext.
+            /// Without a `context`, prepared execution with `encryptionTable` supplies one; otherwise binding throws.
             public static func encryptedInt64(_ value: Encrypted<Int64>, context: EncryptionContext? = nil) -> Value {
                 Value(backing: .encryptedInt64(value, context: context))
             }
+            /// An encrypted `Double`, bound as ciphertext.
+            /// Without a `context`, prepared execution with `encryptionTable` supplies one; otherwise binding throws.
             public static func encryptedDouble(_ value: Encrypted<Double>, context: EncryptionContext? = nil) -> Value {
                 Value(backing: .encryptedDouble(value, context: context))
             }
+            /// An encrypted `UUID`, bound as ciphertext.
+            /// Without a `context`, prepared execution with `encryptionTable` supplies one; otherwise binding throws.
             public static func encryptedUUID(
                 _ value: Encrypted<Foundation.UUID>,
                 context: EncryptionContext? = nil
             ) -> Value { Value(backing: .encryptedUUID(value, context: context)) }
+            /// An encrypted `Date`, bound as ciphertext.
+            /// Without a `context`, prepared execution with `encryptionTable` supplies one; otherwise binding throws.
             public static func encryptedDate(
                 _ value: Encrypted<Foundation.Date>,
                 context: EncryptionContext? = nil
             ) -> Value { Value(backing: .encryptedDate(value, context: context)) }
 
+            /// A list of `Int8` values.
             public static func int8Array(_ value: [Int8]) -> Value { Value(backing: .int8Array(value)) }
+            /// A list of `Int16` values.
             public static func int16Array(_ value: [Int16]) -> Value { Value(backing: .int16Array(value)) }
+            /// A list of `Int32` values.
             public static func int32Array(_ value: [Int32]) -> Value { Value(backing: .int32Array(value)) }
+            /// A list of `Int64` values.
             public static func int64Array(_ value: [Int64]) -> Value { Value(backing: .int64Array(value)) }
+            /// A list of `Float32` values.
             public static func float32Array(_ value: [Float32]) -> Value { Value(backing: .float32Array(value)) }
+            /// A list of `Double` values.
             public static func doubleArray(_ value: [Double]) -> Value { Value(backing: .doubleArray(value)) }
+            /// A list of `String` values.
             public static func stringArray(_ value: [String]) -> Value { Value(backing: .stringArray(value)) }
+            /// A list of `UUID` values.
             public static func uuidArray(_ value: [Foundation.UUID]) -> Value { Value(backing: .uuidArray(value)) }
+            /// A list of `Decimal` values.
             public static func decimalArray(_ value: [Foundation.Decimal]) -> Value {
                 Value(backing: .decimalArray(value))
             }
 
+            /// A user-defined type value.
+            /// Bound by the session from the session keyspace's schema metadata, not when the `Statement` is created.
             public static func udt(_ value: UDT) -> Value { Value(backing: .udt(value)) }
+            /// A list of user-defined type values.
+            /// Bound by the session from the session keyspace's schema metadata, not when the `Statement` is created.
             public static func udtArray(_ value: [UDT]) -> Value { Value(backing: .udtArray(value)) }
+            /// A map from `String` keys to user-defined type values.
+            /// Bound by the session from the session keyspace's schema metadata, not when the `Statement` is created.
             public static func stringUDTMap(_ value: [String: UDT]) -> Value { Value(backing: .stringUDTMap(value)) }
+            /// A map from `Int32` keys to user-defined type values.
+            /// Bound by the session from the session keyspace's schema metadata, not when the `Statement` is created.
             public static func int32UDTMap(_ value: [Int32: UDT]) -> Value { Value(backing: .int32UDTMap(value)) }
+            /// A map from `UUID` keys to user-defined type values.
+            /// Bound by the session from the session keyspace's schema metadata, not when the `Statement` is created.
             public static func uuidUDTMap(_ value: [Foundation.UUID: UDT]) -> Value {
                 Value(backing: .uuidUDTMap(value))
             }
 
+            /// A map from `Int8` keys to `Int8` values.
             public static func int8Int8Map(_ value: [Int8: Int8]) -> Value { Value(backing: .int8Int8Map(value)) }
+            /// A map from `Int8` keys to `Int16` values.
             public static func int8Int16Map(_ value: [Int8: Int16]) -> Value { Value(backing: .int8Int16Map(value)) }
+            /// A map from `Int8` keys to `Int32` values.
             public static func int8Int32Map(_ value: [Int8: Int32]) -> Value { Value(backing: .int8Int32Map(value)) }
+            /// A map from `Int8` keys to `Int64` values.
             public static func int8Int64Map(_ value: [Int8: Int64]) -> Value { Value(backing: .int8Int64Map(value)) }
+            /// A map from `Int8` keys to `Float32` values.
             public static func int8Float32Map(_ value: [Int8: Float32]) -> Value {
                 Value(backing: .int8Float32Map(value))
             }
+            /// A map from `Int8` keys to `Double` values.
             public static func int8DoubleMap(_ value: [Int8: Double]) -> Value { Value(backing: .int8DoubleMap(value)) }
+            /// A map from `Int8` keys to `Bool` values.
             public static func int8BoolMap(_ value: [Int8: Bool]) -> Value { Value(backing: .int8BoolMap(value)) }
+            /// A map from `Int8` keys to `String` values.
             public static func int8StringMap(_ value: [Int8: String]) -> Value { Value(backing: .int8StringMap(value)) }
+            /// A map from `Int8` keys to `UUID` values.
             public static func int8UUIDMap(_ value: [Int8: Foundation.UUID]) -> Value {
                 Value(backing: .int8UUIDMap(value))
             }
 
+            /// A map from `Int16` keys to `Int8` values.
             public static func int16Int8Map(_ value: [Int16: Int8]) -> Value { Value(backing: .int16Int8Map(value)) }
+            /// A map from `Int16` keys to `Int16` values.
             public static func int16Int16Map(_ value: [Int16: Int16]) -> Value { Value(backing: .int16Int16Map(value)) }
+            /// A map from `Int16` keys to `Int32` values.
             public static func int16Int32Map(_ value: [Int16: Int32]) -> Value { Value(backing: .int16Int32Map(value)) }
+            /// A map from `Int16` keys to `Int64` values.
             public static func int16Int64Map(_ value: [Int16: Int64]) -> Value { Value(backing: .int16Int64Map(value)) }
+            /// A map from `Int16` keys to `Float32` values.
             public static func int16Float32Map(_ value: [Int16: Float32]) -> Value {
                 Value(backing: .int16Float32Map(value))
             }
+            /// A map from `Int16` keys to `Double` values.
             public static func int16DoubleMap(_ value: [Int16: Double]) -> Value {
                 Value(backing: .int16DoubleMap(value))
             }
+            /// A map from `Int16` keys to `Bool` values.
             public static func int16BoolMap(_ value: [Int16: Bool]) -> Value { Value(backing: .int16BoolMap(value)) }
+            /// A map from `Int16` keys to `String` values.
             public static func int16StringMap(_ value: [Int16: String]) -> Value {
                 Value(backing: .int16StringMap(value))
             }
+            /// A map from `Int16` keys to `UUID` values.
             public static func int16UUIDMap(_ value: [Int16: Foundation.UUID]) -> Value {
                 Value(backing: .int16UUIDMap(value))
             }
 
+            /// A map from `Int32` keys to `Int8` values.
             public static func int32Int8Map(_ value: [Int32: Int8]) -> Value { Value(backing: .int32Int8Map(value)) }
+            /// A map from `Int32` keys to `Int16` values.
             public static func int32Int16Map(_ value: [Int32: Int16]) -> Value { Value(backing: .int32Int16Map(value)) }
+            /// A map from `Int32` keys to `Int32` values.
             public static func int32Int32Map(_ value: [Int32: Int32]) -> Value { Value(backing: .int32Int32Map(value)) }
+            /// A map from `Int32` keys to `Int64` values.
             public static func int32Int64Map(_ value: [Int32: Int64]) -> Value { Value(backing: .int32Int64Map(value)) }
+            /// A map from `Int32` keys to `Float32` values.
             public static func int32Float32Map(_ value: [Int32: Float32]) -> Value {
                 Value(backing: .int32Float32Map(value))
             }
+            /// A map from `Int32` keys to `Double` values.
             public static func int32DoubleMap(_ value: [Int32: Double]) -> Value {
                 Value(backing: .int32DoubleMap(value))
             }
+            /// A map from `Int32` keys to `Bool` values.
             public static func int32BoolMap(_ value: [Int32: Bool]) -> Value { Value(backing: .int32BoolMap(value)) }
+            /// A map from `Int32` keys to `String` values.
             public static func int32StringMap(_ value: [Int32: String]) -> Value {
                 Value(backing: .int32StringMap(value))
             }
+            /// A map from `Int32` keys to `UUID` values.
             public static func int32UUIDMap(_ value: [Int32: Foundation.UUID]) -> Value {
                 Value(backing: .int32UUIDMap(value))
             }
 
+            /// A map from `Int64` keys to `Int8` values.
             public static func int64Int8Map(_ value: [Int64: Int8]) -> Value { Value(backing: .int64Int8Map(value)) }
+            /// A map from `Int64` keys to `Int16` values.
             public static func int64Int16Map(_ value: [Int64: Int16]) -> Value { Value(backing: .int64Int16Map(value)) }
+            /// A map from `Int64` keys to `Int32` values.
             public static func int64Int32Map(_ value: [Int64: Int32]) -> Value { Value(backing: .int64Int32Map(value)) }
+            /// A map from `Int64` keys to `Int64` values.
             public static func int64Int64Map(_ value: [Int64: Int64]) -> Value { Value(backing: .int64Int64Map(value)) }
+            /// A map from `Int64` keys to `Float32` values.
             public static func int64Float32Map(_ value: [Int64: Float32]) -> Value {
                 Value(backing: .int64Float32Map(value))
             }
+            /// A map from `Int64` keys to `Double` values.
             public static func int64DoubleMap(_ value: [Int64: Double]) -> Value {
                 Value(backing: .int64DoubleMap(value))
             }
+            /// A map from `Int64` keys to `Bool` values.
             public static func int64BoolMap(_ value: [Int64: Bool]) -> Value { Value(backing: .int64BoolMap(value)) }
+            /// A map from `Int64` keys to `String` values.
             public static func int64StringMap(_ value: [Int64: String]) -> Value {
                 Value(backing: .int64StringMap(value))
             }
+            /// A map from `Int64` keys to `UUID` values.
             public static func int64UUIDMap(_ value: [Int64: Foundation.UUID]) -> Value {
                 Value(backing: .int64UUIDMap(value))
             }
 
+            /// A map from `String` keys to `Int8` values.
             public static func stringInt8Map(_ value: [String: Int8]) -> Value { Value(backing: .stringInt8Map(value)) }
+            /// A map from `String` keys to `Int16` values.
             public static func stringInt16Map(_ value: [String: Int16]) -> Value {
                 Value(backing: .stringInt16Map(value))
             }
+            /// A map from `String` keys to `Int32` values.
             public static func stringInt32Map(_ value: [String: Int32]) -> Value {
                 Value(backing: .stringInt32Map(value))
             }
+            /// A map from `String` keys to `Int64` values.
             public static func stringInt64Map(_ value: [String: Int64]) -> Value {
                 Value(backing: .stringInt64Map(value))
             }
+            /// A map from `String` keys to `Float32` values.
             public static func stringFloat32Map(_ value: [String: Float32]) -> Value {
                 Value(backing: .stringFloat32Map(value))
             }
+            /// A map from `String` keys to `Double` values.
             public static func stringDoubleMap(_ value: [String: Double]) -> Value {
                 Value(backing: .stringDoubleMap(value))
             }
+            /// A map from `String` keys to `Bool` values.
             public static func stringBoolMap(_ value: [String: Bool]) -> Value { Value(backing: .stringBoolMap(value)) }
+            /// A map from `String` keys to `String` values.
             public static func stringStringMap(_ value: [String: String]) -> Value {
                 Value(backing: .stringStringMap(value))
             }
+            /// A map from `String` keys to `UUID` values.
             public static func stringUUIDMap(_ value: [String: Foundation.UUID]) -> Value {
                 Value(backing: .stringUUIDMap(value))
             }
 
+            /// A map from `UUID` keys to `Int8` values.
             public static func uuidInt8Map(_ value: [Foundation.UUID: Int8]) -> Value {
                 Value(backing: .uuidInt8Map(value))
             }
+            /// A map from `UUID` keys to `Int16` values.
             public static func uuidInt16Map(_ value: [Foundation.UUID: Int16]) -> Value {
                 Value(backing: .uuidInt16Map(value))
             }
+            /// A map from `UUID` keys to `Int32` values.
             public static func uuidInt32Map(_ value: [Foundation.UUID: Int32]) -> Value {
                 Value(backing: .uuidInt32Map(value))
             }
+            /// A map from `UUID` keys to `Int64` values.
             public static func uuidInt64Map(_ value: [Foundation.UUID: Int64]) -> Value {
                 Value(backing: .uuidInt64Map(value))
             }
+            /// A map from `UUID` keys to `Float32` values.
             public static func uuidFloat32Map(_ value: [Foundation.UUID: Float32]) -> Value {
                 Value(backing: .uuidFloat32Map(value))
             }
+            /// A map from `UUID` keys to `Double` values.
             public static func uuidDoubleMap(_ value: [Foundation.UUID: Double]) -> Value {
                 Value(backing: .uuidDoubleMap(value))
             }
+            /// A map from `UUID` keys to `Bool` values.
             public static func uuidBoolMap(_ value: [Foundation.UUID: Bool]) -> Value {
                 Value(backing: .uuidBoolMap(value))
             }
+            /// A map from `UUID` keys to `String` values.
             public static func uuidStringMap(_ value: [Foundation.UUID: String]) -> Value {
                 Value(backing: .uuidStringMap(value))
             }
+            /// A map from `UUID` keys to `UUID` values.
             public static func uuidUUIDMap(_ value: [Foundation.UUID: Foundation.UUID]) -> Value {
                 Value(backing: .uuidUUIDMap(value))
             }
 
+            /// A map from `TimeBasedUUID` keys to `Int8` values.
             public static func timeuuidInt8Map(_ value: [TimeBasedUUID: Int8]) -> Value {
                 Value(backing: .timeuuidInt8Map(value))
             }
+            /// A map from `TimeBasedUUID` keys to `Int16` values.
             public static func timeuuidInt16Map(_ value: [TimeBasedUUID: Int16]) -> Value {
                 Value(backing: .timeuuidInt16Map(value))
             }
+            /// A map from `TimeBasedUUID` keys to `Int32` values.
             public static func timeuuidInt32Map(_ value: [TimeBasedUUID: Int32]) -> Value {
                 Value(backing: .timeuuidInt32Map(value))
             }
+            /// A map from `TimeBasedUUID` keys to `Int64` values.
             public static func timeuuidInt64Map(_ value: [TimeBasedUUID: Int64]) -> Value {
                 Value(backing: .timeuuidInt64Map(value))
             }
+            /// A map from `TimeBasedUUID` keys to `Float32` values.
             public static func timeuuidFloat32Map(_ value: [TimeBasedUUID: Float32]) -> Value {
                 Value(backing: .timeuuidFloat32Map(value))
             }
+            /// A map from `TimeBasedUUID` keys to `Double` values.
             public static func timeuuidDoubleMap(_ value: [TimeBasedUUID: Double]) -> Value {
                 Value(backing: .timeuuidDoubleMap(value))
             }
+            /// A map from `TimeBasedUUID` keys to `Bool` values.
             public static func timeuuidBoolMap(_ value: [TimeBasedUUID: Bool]) -> Value {
                 Value(backing: .timeuuidBoolMap(value))
             }
+            /// A map from `TimeBasedUUID` keys to `String` values.
             public static func timeuuidStringMap(_ value: [TimeBasedUUID: String]) -> Value {
                 Value(backing: .timeuuidStringMap(value))
             }
+            /// A map from `TimeBasedUUID` keys to `UUID` values.
             public static func timeuuidUUIDMap(_ value: [TimeBasedUUID: Foundation.UUID]) -> Value {
                 Value(backing: .timeuuidUUIDMap(value))
             }
