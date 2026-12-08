@@ -14,6 +14,7 @@
 
 import Configuration
 import Logging
+import SwiftASN1
 import Synchronization
 import Testing
 import X509
@@ -159,8 +160,7 @@ struct SwiftConfigurationTests {
             ),
             "tls.certificateVerification": "fullVerification",
             "tls.certificate": .init(.string(client.certificatePEM), isSecret: false),
-            "tls.privateKey": .init(.string("client-key"), isSecret: true),
-            "tls.privateKeyPassword": .init(.string("key-password"), isSecret: true),
+            "tls.privateKey": .init(.string(client.privateKeyPEM), isSecret: true),
 
             "loadBalancingStrategy.strategy": "dataCenterAware",
             "loadBalancingStrategy.localDataCenter": "dc1",
@@ -210,8 +210,10 @@ struct SwiftConfigurationTests {
         #expect(tls.trustedCertificates == [trustedOne.certificate, trustedTwo.certificate])
         #expect(tls.certificateVerification == .fullVerification)
         #expect(tls.clientCredentials?.certificateChain == [client.certificate])
-        #expect(tls.clientCredentials?.privateKey.pemText == "client-key")
-        #expect(tls.clientCredentials?.privateKey.password == "key-password")
+        #expect(
+            try tls.clientCredentials?.privateKey.serializeAsPEM().pemString
+                == client.privateKey.serializeAsPEM().pemString
+        )
 
         #expect(config.loadBalancingStrategy == .dataCenterAware(.init(localDataCenter: "dc1")))
         #expect(config.speculativeExecutionPolicy == .constant(delay: .milliseconds(100), maxExecutions: 3))
@@ -445,7 +447,7 @@ struct SwiftConfigurationTests {
             ),
             ("ssl.certificate", .init(.string("client-cert"), isSecret: false), "tls.certificate"),
             ("ssl.privateKey", .init(.string("client-key"), isSecret: true), "tls.privateKey"),
-            ("ssl.privateKeyPassword", .init(.string("key-password"), isSecret: true), "tls.privateKeyPassword"),
+            ("ssl.privateKeyPassword", .init(.string("key-password"), isSecret: true), "tls.privateKey"),
             ("ssl.verifyFlag", .init(.string("peerCert"), isSecret: false), "tls.certificateVerification"),
             ("ssl.cert", .init(.string("client-cert"), isSecret: false), "tls.certificate"),
         ] as [(AbsoluteConfigKey, ConfigValue, String)]
@@ -518,9 +520,9 @@ struct SwiftConfigurationTests {
         #expect(tls.clientCredentials == nil)
     }
 
-    /// A key that is not encrypted needs no password.
+    /// The key is read from PEM text into an `X509.Certificate.PrivateKey`.
     @Test
-    func tlsPrivateKeyWithoutPasswordIsAccepted() throws {
+    func tlsPrivateKeyIsRead() throws {
         let client = try TLSTestIdentity()
         let config = try self.makeConfiguration(adding: [
             "tls.enabled": true,
@@ -528,8 +530,9 @@ struct SwiftConfigurationTests {
             "tls.privateKey": .init(.string(client.privateKeyPEM), isSecret: true),
         ])
         let credentials = try #require(config.transportSecurity.tls?.clientCredentials)
-        #expect(credentials.privateKey.password == nil)
-        #expect(credentials.privateKey.pemText == client.privateKeyPEM)
+        #expect(
+            try credentials.privateKey.serializeAsPEM().pemString == client.privateKey.serializeAsPEM().pemString
+        )
     }
 
     /// `tls.certificate` holds the whole chain, the client certificate first, and keeps its order.
@@ -577,7 +580,7 @@ struct SwiftConfigurationTests {
         #expect(config.transportSecurity.tls?.trustedCertificates == [identity.certificate])
     }
 
-    /// An encrypted key with no password is refused when the configuration is read, naming the key to set.
+    /// An encrypted key is refused when the configuration is read, with a message that says to decrypt it.
     @Test(
         arguments: [
             "-----BEGIN ENCRYPTED PRIVATE KEY-----\nAAAA\n-----END ENCRYPTED PRIVATE KEY-----\n",
@@ -593,20 +596,37 @@ struct SwiftConfigurationTests {
                 "tls.privateKey": .init(.string(key), isSecret: true),
             ])
         }
+        #expect(String(describing: error).contains("decrypt"), "\(error)")
+    }
+
+    /// A password cannot be given: the key must already be decrypted.
+    @Test
+    func tlsPrivateKeyPasswordIsRejected() throws {
+        let client = try TLSTestIdentity()
+        let error = try #require(throws: CassandraClient.ConfigurationError.self) {
+            try self.makeConfiguration(adding: [
+                "tls.enabled": true,
+                "tls.certificate": .init(.string(client.certificatePEM), isSecret: false),
+                "tls.privateKey": .init(.string(client.privateKeyPEM), isSecret: true),
+                "tls.privateKeyPassword": .init(.string("key-password"), isSecret: true),
+            ])
+        }
         #expect(String(describing: error).contains("privateKeyPassword"), "\(error)")
     }
 
-    /// A header value that contains the word ENCRYPTED does not make an unencrypted key encrypted.
+    /// Text that is not a private key is refused, and the message does not repeat it.
     @Test
-    func tlsUnencryptedPrivateKeyMentioningEncryptedIsAccepted() throws {
+    func tlsInvalidPrivateKeyThrowsWithoutEchoingIt() throws {
         let client = try TLSTestIdentity()
-        let key = "-----BEGIN PRIVATE KEY-----\nfriendlyName: ENCRYPTED-client\nAAAA\n-----END PRIVATE KEY-----\n"
-        let config = try self.makeConfiguration(adding: [
-            "tls.enabled": true,
-            "tls.certificate": .init(.string(client.certificatePEM), isSecret: false),
-            "tls.privateKey": .init(.string(key), isSecret: true),
-        ])
-        #expect(config.transportSecurity.tls?.clientCredentials?.privateKey.password == nil)
+        let error = try #require(throws: CassandraClient.ConfigurationError.self) {
+            try self.makeConfiguration(adding: [
+                "tls.enabled": true,
+                "tls.certificate": .init(.string(client.certificatePEM), isSecret: false),
+                "tls.privateKey": .init(.string("secret-not-a-key"), isSecret: true),
+            ])
+        }
+        #expect(String(describing: error).contains("privateKey"), "\(error)")
+        #expect(!String(describing: error).contains("secret-not-a-key"), "\(error)")
     }
 
     /// A certificate that is not valid PEM fails when the configuration is read and names the key.
@@ -627,7 +647,7 @@ struct SwiftConfigurationTests {
     @Test(
         arguments: [
             ["tls.certificate": "client-cert"],
-            ["tls.privateKey": "client-key", "tls.privateKeyPassword": "key-password"],
+            ["tls.privateKey": "client-key"],
         ] as [[AbsoluteConfigKey: ConfigValue]]
     )
     func tlsClientCredentialsNeedBothHalves(extra: [AbsoluteConfigKey: ConfigValue]) {

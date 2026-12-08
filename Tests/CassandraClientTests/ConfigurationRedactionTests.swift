@@ -12,16 +12,26 @@
 //
 //===----------------------------------------------------------------------===//
 
+import Foundation
+import SwiftASN1
 import Testing
 import X509
 
 @testable import CassandraClient
 
 struct ConfigurationRedactionTests {
-    private static let secrets = ["user-password", "PRIVATE KEY PEM", "key-password"]
+    /// The password and the private key's DER bytes, as base64 and hex: the forms a reflection of the key
+    /// would print.
+    private static func secrets(for identity: TLSTestIdentity) throws -> [String] {
+        let der = try identity.privateKey.serializeAsPEM().derBytes
+        return [
+            "user-password",
+            Data(der).base64EncodedString(),
+            der.map { String(format: "%02x", $0) }.joined(),
+        ]
+    }
 
-    private func makeConfiguration() throws -> CassandraClient.Configuration {
-        let identity = try TLSTestIdentity()
+    private func makeConfiguration(identity: TLSTestIdentity) throws -> CassandraClient.Configuration {
         var configuration = CassandraClient.Configuration(
             contactPointsProvider: { $0(.success(["localhost"])) },
             port: 9042,
@@ -34,7 +44,7 @@ struct ConfigurationRedactionTests {
         var tls = CassandraClient.Configuration.TLS()
         tls.clientCredentials = try .init(
             certificateChain: [identity.certificate],
-            privateKey: .encryptedPEM("PRIVATE KEY PEM", password: "key-password")
+            privateKey: identity.privateKey
         )
         configuration.transportSecurity = .tls(tls)
         return configuration
@@ -44,11 +54,12 @@ struct ConfigurationRedactionTests {
     /// leaves out the passwords and the private key.
     @Test
     func configurationRedactsSecrets() throws {
-        let configuration = try self.makeConfiguration()
+        let identity = try TLSTestIdentity()
+        let configuration = try self.makeConfiguration(identity: identity)
         var dumped = ""
         dump(configuration, to: &dumped)
         for rendered in [String(describing: configuration), String(reflecting: configuration), dumped] {
-            for secret in Self.secrets {
+            for secret in try Self.secrets(for: identity) {
                 #expect(!rendered.contains(secret), "\(secret) in \(rendered)")
             }
         }
@@ -56,11 +67,12 @@ struct ConfigurationRedactionTests {
 
     @Test
     func tlsRedactsSecrets() throws {
-        let tls = try #require(try self.makeConfiguration().transportSecurity.tls)
+        let identity = try TLSTestIdentity()
+        let tls = try #require(try self.makeConfiguration(identity: identity).transportSecurity.tls)
         var dumped = ""
         dump(tls, to: &dumped)
         for rendered in [String(describing: tls), String(reflecting: tls), dumped] {
-            for secret in Self.secrets {
+            for secret in try Self.secrets(for: identity) {
                 #expect(!rendered.contains(secret), "\(secret) in \(rendered)")
             }
         }
@@ -68,13 +80,14 @@ struct ConfigurationRedactionTests {
 
     @Test
     func clientCredentialsRedactSecrets() throws {
+        let identity = try TLSTestIdentity()
         let credentials = try #require(
-            try self.makeConfiguration().transportSecurity.tls?.clientCredentials
+            try self.makeConfiguration(identity: identity).transportSecurity.tls?.clientCredentials
         )
         var dumped = ""
         dump(credentials, to: &dumped)
         for rendered in [String(describing: credentials), String(reflecting: credentials), dumped] {
-            for secret in Self.secrets {
+            for secret in try Self.secrets(for: identity) {
                 #expect(!rendered.contains(secret), "\(secret) in \(rendered)")
             }
         }

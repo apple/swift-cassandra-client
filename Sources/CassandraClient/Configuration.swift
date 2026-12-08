@@ -583,45 +583,6 @@ extension CassandraClient.Configuration {
         /// presents none.
         public var clientCredentials: ClientCredentials?
 
-        /// A client private key, as PEM text and the password that decrypts it, if it is encrypted.
-        ///
-        /// `description`, `debugDescription` and the `Mirror` hide the key and password.
-        public struct PrivateKey: Sendable, CustomStringConvertible, CustomDebugStringConvertible,
-            CustomReflectable
-        {
-            internal let pemText: String
-            internal let password: String?
-
-            private init(pemText: String, password: String?) {
-                self.pemText = pemText
-                self.password = password
-            }
-
-            /// A key that is not encrypted, given as PEM text and passed to the driver unchanged.
-            public static func pem(_ text: String) -> PrivateKey {
-                PrivateKey(pemText: text, password: nil)
-            }
-
-            /// An encrypted key, given as PEM text with the password that decrypts it. Both are passed to the
-            /// driver unchanged.
-            public static func encryptedPEM(_ text: String, password: String) -> PrivateKey {
-                PrivateKey(pemText: text, password: password)
-            }
-
-            /// A key held as a `swift-certificates` private key, written to PEM text now.
-            ///
-            /// - Throws: If the key has no PEM form, as with a Secure Enclave key.
-            public init(_ key: X509.Certificate.PrivateKey) throws {
-                self.init(pemText: try key.serializeAsPEM().pemString, password: nil)
-            }
-
-            public var description: String { "[\(PrivateKey.self): <redacted>]" }
-
-            public var debugDescription: String { self.description }
-
-            public var customMirror: Mirror { Mirror(self, children: [:]) }
-        }
-
         /// A client certificate chain and the private key that goes with it.
         public struct ClientCredentials: Sendable, CustomStringConvertible, CustomDebugStringConvertible,
             CustomReflectable
@@ -629,7 +590,10 @@ extension CassandraClient.Configuration {
             /// The client certificate first, followed by the intermediates that lead to the issuer.
             public private(set) var certificateChain: [X509.Certificate]
             /// The private key for the first certificate in ``certificateChain``.
-            public var privateKey: PrivateKey
+            ///
+            /// The key must not be encrypted: decrypt it before reading it into an `X509.Certificate.PrivateKey`.
+            /// A key with no PEM form, such as a Secure Enclave key, fails when the client connects.
+            public var privateKey: X509.Certificate.PrivateKey
 
             /// Creates client credentials.
             ///
@@ -637,7 +601,7 @@ extension CassandraClient.Configuration {
             ///   - certificateChain: The client certificate first, followed by its intermediates.
             ///   - privateKey: The private key for the first certificate.
             /// - Throws: ``CassandraClient/ConfigurationError`` if `certificateChain` is empty.
-            public init(certificateChain: [X509.Certificate], privateKey: PrivateKey) throws {
+            public init(certificateChain: [X509.Certificate], privateKey: X509.Certificate.PrivateKey) throws {
                 guard !certificateChain.isEmpty else {
                     throw CassandraClient.ConfigurationError(message: "'certificateChain' must not be empty")
                 }
@@ -762,10 +726,7 @@ extension CassandraClient.Configuration {
 
             if let credentials = self.clientCredentials {
                 try tlsContext.setCert(try credentials.certificateChainPEM())
-                try tlsContext.setPrivateKey(
-                    credentials.privateKey.pemText,
-                    password: credentials.privateKey.password ?? ""
-                )
+                try tlsContext.setPrivateKey(try credentials.privateKey.serializeAsPEM().pemString + "\n", password: "")
             }
 
             return tlsContext

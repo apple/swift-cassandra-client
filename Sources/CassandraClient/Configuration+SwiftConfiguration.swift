@@ -287,7 +287,10 @@ extension CassandraClient.Configuration {
             ),
             ("ssl.certificate", false, "'ssl.certificate' was renamed to 'tls.certificate'"),
             ("ssl.privateKey", true, "'ssl.privateKey' was renamed to 'tls.privateKey'"),
-            ("ssl.privateKeyPassword", true, "'ssl.privateKeyPassword' was renamed to 'tls.privateKeyPassword'"),
+            (
+                "ssl.privateKeyPassword", true,
+                "'ssl.privateKeyPassword' is not supported; decrypt 'tls.privateKey' and set only that"
+            ),
             (
                 "ssl.verifyFlag", false,
                 "'ssl.verifyFlag' was renamed to 'tls.certificateVerification', with renamed values"
@@ -331,12 +334,12 @@ extension CassandraClient.Configuration.TLS {
     ///   "fullVerification".
     /// - `certificate` (string, optional): PEM encoded client certificate chain, the client certificate first.
     ///   Set together with `privateKey`.
-    /// - `privateKey` (string, optional, secret): PEM encoded client private key.
-    /// - `privateKeyPassword` (string, optional, secret): Password that decrypts `privateKey`. Leave it unset
-    ///   for a key that is not encrypted.
+    /// - `privateKey` (string, optional, secret): PEM encoded client private key. It must not be encrypted.
+    ///   Set together with `certificate`.
     ///
-    /// - Throws: If `certificateVerification` is not one of the accepted values, a certificate is not valid PEM,
-    ///   or only one of `certificate` and `privateKey` is set.
+    /// - Throws: If `certificateVerification` is not one of the accepted values, a certificate or the private key
+    ///   is not valid PEM, the private key is encrypted, `privateKeyPassword` is set, or only one of `certificate`
+    ///   and `privateKey` is set.
     public init?(configReader: ConfigReader) throws {
         guard configReader.bool(forKey: "enabled", default: false) else {
             return nil
@@ -358,19 +361,18 @@ extension CassandraClient.Configuration.TLS {
             self.certificateVerification = CertificateVerification(verification)
         }
 
+        if configReader.string(forKey: "privateKeyPassword", isSecret: true) != nil {
+            throw CassandraClient.ConfigurationError(
+                message: "'privateKeyPassword' is not supported; decrypt 'privateKey' and set only that"
+            )
+        }
         let certificate = configReader.string(forKey: "certificate")
         let privateKey = configReader.string(forKey: "privateKey", isSecret: true)
         switch (certificate, privateKey) {
         case (let certificate?, let privateKey?):
-            let password = configReader.string(forKey: "privateKeyPassword", isSecret: true)
-            if password == nil, Self.isEncryptedPEM(privateKey) {
-                throw CassandraClient.ConfigurationError(
-                    message: "'privateKey' is encrypted, so 'privateKeyPassword' is required"
-                )
-            }
             self.clientCredentials = try ClientCredentials(
                 certificateChain: try Self.certificates(fromPEM: certificate, key: "certificate"),
-                privateKey: password.map { .encryptedPEM(privateKey, password: $0) } ?? .pem(privateKey)
+                privateKey: try Self.privateKey(fromPEM: privateKey)
             )
         case (nil, nil):
             break
@@ -391,15 +393,34 @@ extension CassandraClient.Configuration.TLS {
         }
     }
 
-    /// Reads every certificate in a PEM string, in order.
-    private static func certificates(fromPEM pem: String, key: String) throws -> [X509.Certificate] {
-        // The driver ignores trailing whitespace on a line, which the PEM parser does not. CRLF endings are
-        // trimmed the same way.
-        let normalized = pem.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+    /// Reads the private key in a PEM string.
+    ///
+    /// The error never includes the parser's message, which could echo key material.
+    private static func privateKey(fromPEM pem: String) throws -> X509.Certificate.PrivateKey {
+        if Self.isEncryptedPEM(pem) {
+            throw CassandraClient.ConfigurationError(
+                message: "'privateKey' is encrypted; decrypt it first, because a password is not supported"
+            )
+        }
+        do {
+            return try X509.Certificate.PrivateKey(pemEncoded: Self.normalizedPEM(pem))
+        } catch {
+            throw CassandraClient.ConfigurationError(message: "'privateKey' is not a valid PEM encoded private key")
+        }
+    }
+
+    /// The text with trailing whitespace trimmed from each line. The driver ignores it, and the PEM parser
+    /// does not. CRLF endings are trimmed the same way.
+    private static func normalizedPEM(_ pem: String) -> String {
+        pem.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
             .map { line in String(line.reversed().drop(while: { $0 == " " || $0 == "\t" || $0 == "\r" }).reversed()) }
             .joined(separator: "\n")
+    }
+
+    /// Reads every certificate in a PEM string, in order.
+    private static func certificates(fromPEM pem: String, key: String) throws -> [X509.Certificate] {
         do {
-            let certificates = try PEMDocument.parseMultiple(pemString: normalized).map {
+            let certificates = try PEMDocument.parseMultiple(pemString: Self.normalizedPEM(pem)).map {
                 try X509.Certificate(pemDocument: $0)
             }
             guard !certificates.isEmpty else {

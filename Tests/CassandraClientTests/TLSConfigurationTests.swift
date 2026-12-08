@@ -39,7 +39,7 @@ final class TLSConfigurationTests: XCTestCase {
     private func makeTLS(
         identity: TLSTestIdentity,
         chain: [X509.Certificate]? = nil,
-        key: CassandraClient.Configuration.TLS.PrivateKey? = nil
+        key: X509.Certificate.PrivateKey? = nil
     )
         throws -> CassandraClient.Configuration.TLS
     {
@@ -47,7 +47,7 @@ final class TLSConfigurationTests: XCTestCase {
         tls.trustedCertificates = [identity.certificate]
         tls.clientCredentials = try .init(
             certificateChain: chain ?? [identity.certificate],
-            privateKey: key ?? .pem(identity.privateKeyPEM)
+            privateKey: key ?? identity.privateKey
         )
         return tls
     }
@@ -73,24 +73,9 @@ final class TLSConfigurationTests: XCTestCase {
         let other = try TLSTestIdentity(commonName: "other")
         let credentials = try CassandraClient.Configuration.TLS.ClientCredentials(
             certificateChain: [leaf.certificate, other.certificate],
-            privateKey: .pem(leaf.privateKeyPEM)
+            privateKey: leaf.privateKey
         )
         XCTAssertEqual(try credentials.certificateChainPEM(), leaf.certificatePEM + "\n" + other.certificatePEM + "\n")
-    }
-
-    /// A `swift-certificates` private key is written to PEM when the key value is made.
-    func testKeyFromCertificatePrivateKeyLoads() throws {
-        let identity = try TLSTestIdentity()
-        let tls = try self.makeTLS(identity: identity, key: try .init(identity.privateKey))
-        XCTAssertNoThrow(try tls.makeTLSContext())
-    }
-
-    /// Negative control: text that is not a private key is refused, so the tests above would fail if the
-    /// PEM handed to the driver were wrong.
-    func testInvalidKeyTextIsRefused() throws {
-        let identity = try TLSTestIdentity()
-        let tls = try self.makeTLS(identity: identity, key: .pem("not a key"))
-        XCTAssertThrowsError(try tls.makeTLSContext())
     }
 
     func testEmptyCertificateChainThrows() throws {
@@ -98,7 +83,7 @@ final class TLSConfigurationTests: XCTestCase {
         XCTAssertThrowsError(
             try CassandraClient.Configuration.TLS.ClientCredentials(
                 certificateChain: [],
-                privateKey: .pem(identity.privateKeyPEM)
+                privateKey: identity.privateKey
             )
         )
     }

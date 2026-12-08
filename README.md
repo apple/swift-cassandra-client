@@ -93,12 +93,12 @@ TLS is off by default (`transportSecurity` is `.plaintext`). To turn it on, set 
   configuration.transportSecurity = .tls(tls)
 ```
 
-To present a client certificate, set `clientCredentials` to the certificate chain, the client certificate first, and its private key. The key is PEM text with its password if it is encrypted, or a `Certificate.PrivateKey`:
+To present a client certificate, set `clientCredentials` to the certificate chain, the client certificate first, and its private key as a `Certificate.PrivateKey`. The key must not be encrypted: decrypt it before you read it.
 
 ```swift
   tls.clientCredentials = try .init(
       certificateChain: [try Certificate(pemEncoded: clientPEM)],
-      privateKey: .encryptedPEM(keyPEM, password: keyPassword)
+      privateKey: try Certificate.PrivateKey(pemEncoded: keyPEM)
   )
 ```
 
