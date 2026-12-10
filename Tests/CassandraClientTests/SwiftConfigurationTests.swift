@@ -14,8 +14,10 @@
 
 import Configuration
 import Logging
+import SwiftASN1
 import Synchronization
 import Testing
+import X509
 
 @testable import CassandraClient
 
@@ -112,6 +114,9 @@ struct SwiftConfigurationTests {
 
     @Test
     func allPropertiesAreSetFromConfig() throws {
+        let trustedOne = try TLSTestIdentity(commonName: "one")
+        let trustedTwo = try TLSTestIdentity(commonName: "two")
+        let client = try TLSTestIdentity(commonName: "client")
         let config = try self.makeConfiguration([
             "contactPoints": .init(.stringArray(["localhost", "192.168.1.1"]), isSecret: false),
             "port": 9043,
@@ -148,12 +153,14 @@ struct SwiftConfigurationTests {
             "metricsPollIntervalMillis": 5000,
             "metricsSessionName": "primary",
 
-            "ssl.enabled": true,
-            "ssl.trustedCertificates": .init(.stringArray(["cert-one", "cert-two"]), isSecret: false),
-            "ssl.certificateVerification": "fullVerification",
-            "ssl.certificate": "client-cert",
-            "ssl.privateKey": "client-key",
-            "ssl.privateKeyPassword": "key-password",
+            "tls.enabled": true,
+            "tls.trustedCertificates": .init(
+                .stringArray([trustedOne.certificatePEM, trustedTwo.certificatePEM]),
+                isSecret: false
+            ),
+            "tls.certificateVerification": "fullVerification",
+            "tls.certificate": .init(.string(client.certificatePEM), isSecret: false),
+            "tls.privateKey": .init(.string(client.privateKeyPEM), isSecret: true),
 
             "loadBalancingStrategy.strategy": "dataCenterAware",
             "loadBalancingStrategy.localDataCenter": "dc1",
@@ -199,12 +206,14 @@ struct SwiftConfigurationTests {
         #expect(config.metricsPollInterval == .milliseconds(5000))
         #expect(config.metricsSessionName == "primary")
 
-        let ssl = try #require(config.ssl)
-        #expect(ssl.trustedCertificates == ["cert-one", "cert-two"])
-        #expect(ssl.certificateVerification == .fullVerification)
-        #expect(ssl.certificate == "client-cert")
-        #expect(ssl.privateKey?.key == "client-key")
-        #expect(ssl.privateKey?.password == "key-password")
+        let tls = try #require(config.transportSecurity.tls)
+        #expect(tls.trustedCertificates == [trustedOne.certificate, trustedTwo.certificate])
+        #expect(tls.certificateVerification == .fullVerification)
+        #expect(tls.clientCredentials?.certificateChain == [client.certificate])
+        #expect(
+            try tls.clientCredentials?.privateKey.serializeAsPEM().pemString
+                == client.privateKey.serializeAsPEM().pemString
+        )
 
         #expect(config.loadBalancingStrategy == .dataCenterAware(.init(localDataCenter: "dc1")))
         #expect(config.speculativeExecutionPolicy == .constant(delay: .milliseconds(100), maxExecutions: 3))
@@ -248,7 +257,7 @@ struct SwiftConfigurationTests {
         #expect(config.metricsPollInterval == .seconds(10))
         #expect(config.metricsSessionName == nil)
 
-        #expect(config.ssl == nil)
+        #expect(config.transportSecurity.tls == nil)
         #expect(config.loadBalancingStrategy == nil)
         #expect(config.speculativeExecutionPolicy == nil)
     }
@@ -343,8 +352,8 @@ struct SwiftConfigurationTests {
                 "protocolVersion": 3,
                 "keyspace": "test",
                 "consistency": "localQuorum",
-                "ssl.enabled": true,
-                "ssl.certificateVerification": "noHostnameVerification",
+                "tls.enabled": true,
+                "tls.certificateVerification": "noHostnameVerification",
                 "loadBalancingStrategy.strategy": "dataCenterAware",
                 "loadBalancingStrategy.localDataCenter": "dc1",
             ],
@@ -355,7 +364,7 @@ struct SwiftConfigurationTests {
         #expect(config.protocolVersion == .v3)
         #expect(config.keyspace == "test")
         #expect(config.consistency == .localQuorum)
-        #expect(config.ssl?.certificateVerification == .noHostnameVerification)
+        #expect(config.transportSecurity.tls?.certificateVerification == .noHostnameVerification)
         #expect(config.loadBalancingStrategy == .dataCenterAware(.init(localDataCenter: "dc1")))
     }
 
@@ -430,15 +439,29 @@ struct SwiftConfigurationTests {
             ("compact", .init(.bool(true), isSecret: false), "isNoCompactEnabled"),
             ("connectionHeartbeatInterval", .init(.int(45), isSecret: false), "connectionHeartbeatIntervalSeconds"),
             ("connectionIdleTimeout", .init(.int(120), isSecret: false), "connectionIdleTimeoutSeconds"),
-            ("ssl.verifyFlag", .init(.string("peerCert"), isSecret: false), "certificateVerification"),
-            ("ssl.cert", .init(.string("client-cert"), isSecret: false), "ssl.certificate"),
+            ("ssl.enabled", .init(.bool(true), isSecret: false), "tls.enabled"),
+            ("ssl.trustedCertificates", .init(.stringArray(["cert"]), isSecret: false), "tls.trustedCertificates"),
+            (
+                "ssl.certificateVerification", .init(.string("fullVerification"), isSecret: false),
+                "tls.certificateVerification"
+            ),
+            ("ssl.certificate", .init(.string("client-cert"), isSecret: false), "tls.certificate"),
+            ("ssl.privateKey", .init(.string("client-key"), isSecret: true), "tls.privateKey"),
+            ("ssl.privateKeyPassword", .init(.string("key-password"), isSecret: true), "tls.privateKey"),
+            ("ssl.verifyFlag", .init(.string("peerCert"), isSecret: false), "tls.certificateVerification"),
+            ("ssl.cert", .init(.string("client-cert"), isSecret: false), "tls.certificate"),
         ] as [(AbsoluteConfigKey, ConfigValue, String)]
     )
     func replacedKeyThrows(key: AbsoluteConfigKey, value: ConfigValue, replacement: String) throws {
         let error = #expect(throws: CassandraClient.ConfigurationError.self) {
             try self.makeConfiguration(adding: [key: value])
         }
-        #expect(try #require(error).message.contains(replacement))
+        let message = try #require(error).message
+        #expect(message.contains(replacement))
+        #expect(message.contains("'\(key)'"))
+        // The message names keys, never their values.
+        #expect(!message.contains("client-key"))
+        #expect(!message.contains("key-password"))
     }
 
     // MARK: - Credentials
@@ -457,13 +480,13 @@ struct SwiftConfigurationTests {
             "consistency",
             "serialConsistency",
             "prepareStrategy",
-            "ssl.certificateVerification",
+            "tls.certificateVerification",
         ] as [AbsoluteConfigKey]
     )
     func unrecognizedEnumeratedValueThrows(key: AbsoluteConfigKey) throws {
         let error = #expect(throws: CassandraClient.ConfigurationError.self) {
-            // 'ssl.enabled' so that the SSL scope, and with it 'ssl.certificateVerification', is read at all.
-            try self.makeConfiguration(adding: ["ssl.enabled": true, key: "notAValidValue"])
+            // 'tls.enabled' so that the TLS scope, and with it 'tls.certificateVerification', is read at all.
+            try self.makeConfiguration(adding: ["tls.enabled": true, key: "notAValidValue"])
         }
         // The offending key is named, so which of several enumerated keys was wrong is unambiguous.
         // Scoped keys are reported relative to their scope, hence the last component only.
@@ -480,58 +503,186 @@ struct SwiftConfigurationTests {
         }
     }
 
-    // MARK: - SSL
+    // MARK: - TLS
 
     @Test
-    func sslIsIgnoredWhenNotEnabled() throws {
-        let config = try self.makeConfiguration(adding: ["ssl.certificate": "client-cert"])
-        #expect(config.ssl == nil)
+    func tlsIsIgnoredWhenNotEnabled() throws {
+        let config = try self.makeConfiguration(adding: ["tls.certificate": "client-cert"])
+        #expect(config.transportSecurity.tls == nil)
     }
 
     @Test
-    func sslDefaults() throws {
-        let config = try self.makeConfiguration(adding: ["ssl.enabled": true])
-        let ssl = try #require(config.ssl)
-        #expect(ssl.trustedCertificates == nil)
-        #expect(ssl.certificateVerification == .ipAddressVerification)
-        #expect(ssl.certificate == nil)
-        #expect(ssl.privateKey == nil)
+    func tlsDefaults() throws {
+        let config = try self.makeConfiguration(adding: ["tls.enabled": true])
+        let tls = try #require(config.transportSecurity.tls)
+        #expect(tls.trustedCertificates == nil)
+        #expect(tls.certificateVerification == .ipAddressVerification)
+        #expect(tls.clientCredentials == nil)
     }
 
+    /// The key is read from PEM text into an `X509.Certificate.PrivateKey`.
     @Test
-    func sslPrivateKeyWithoutPasswordThrows() {
-        #expect(throws: (any Error).self) {
-            try self.makeConfiguration(adding: ["ssl.enabled": true, "ssl.privateKey": "client-key"])
+    func tlsPrivateKeyIsRead() throws {
+        let client = try TLSTestIdentity()
+        let config = try self.makeConfiguration(adding: [
+            "tls.enabled": true,
+            "tls.certificate": .init(.string(client.certificatePEM), isSecret: false),
+            "tls.privateKey": .init(.string(client.privateKeyPEM), isSecret: true),
+        ])
+        let credentials = try #require(config.transportSecurity.tls?.clientCredentials)
+        #expect(
+            try credentials.privateKey.serializeAsPEM().pemString == client.privateKey.serializeAsPEM().pemString
+        )
+    }
+
+    /// `tls.certificate` holds the whole chain, the client certificate first, and keeps its order.
+    @Test
+    func tlsCertificateChainKeepsOrder() throws {
+        let leaf = try TLSTestIdentity(commonName: "leaf")
+        let intermediate = try TLSTestIdentity(commonName: "intermediate")
+        let config = try self.makeConfiguration(adding: [
+            "tls.enabled": true,
+            "tls.certificate": .init(
+                .string(leaf.certificatePEM + "\n" + intermediate.certificatePEM + "\n"),
+                isSecret: false
+            ),
+            "tls.privateKey": .init(.string(leaf.privateKeyPEM), isSecret: true),
+        ])
+        let chain = try #require(config.transportSecurity.tls?.clientCredentials?.certificateChain)
+        #expect(chain == [leaf.certificate, intermediate.certificate])
+    }
+
+    /// One `tls.trustedCertificates` entry may hold a bundle; every certificate in it is loaded.
+    @Test
+    func tlsTrustedCertificateBundleLoadsEveryCertificate() throws {
+        let one = try TLSTestIdentity(commonName: "one")
+        let two = try TLSTestIdentity(commonName: "two")
+        let config = try self.makeConfiguration(adding: [
+            "tls.enabled": true,
+            "tls.trustedCertificates": .init(
+                .stringArray([one.certificatePEM + "\n" + two.certificatePEM + "\n"]),
+                isSecret: false
+            ),
+        ])
+        #expect(config.transportSecurity.tls?.trustedCertificates == [one.certificate, two.certificate])
+    }
+
+    /// The driver ignores trailing whitespace on PEM lines, so the reader accepts it too.
+    @Test
+    func tlsCertificateWithTrailingWhitespaceIsAccepted() throws {
+        let identity = try TLSTestIdentity()
+        let padded = identity.certificatePEM.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { $0 + "  " }.joined(separator: "\r\n")
+        let config = try self.makeConfiguration(adding: [
+            "tls.enabled": true,
+            "tls.trustedCertificates": .init(.stringArray([padded]), isSecret: false),
+        ])
+        #expect(config.transportSecurity.tls?.trustedCertificates == [identity.certificate])
+    }
+
+    /// An encrypted key is refused when the configuration is read, with a message that says to decrypt it.
+    @Test(
+        arguments: [
+            "-----BEGIN ENCRYPTED PRIVATE KEY-----\nAAAA\n-----END ENCRYPTED PRIVATE KEY-----\n",
+            "-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,00\n\nAAAA\n-----END RSA PRIVATE KEY-----\n",
+        ]
+    )
+    func tlsEncryptedPrivateKeyWithoutPasswordThrows(key: String) throws {
+        let client = try TLSTestIdentity()
+        let error = try #require(throws: CassandraClient.ConfigurationError.self) {
+            try self.makeConfiguration(adding: [
+                "tls.enabled": true,
+                "tls.certificate": .init(.string(client.certificatePEM), isSecret: false),
+                "tls.privateKey": .init(.string(key), isSecret: true),
+            ])
+        }
+        #expect(String(describing: error).contains("decrypt"), "\(error)")
+    }
+
+    /// A password cannot be given: the key must already be decrypted.
+    @Test
+    func tlsPrivateKeyPasswordIsRejected() throws {
+        let client = try TLSTestIdentity()
+        let error = try #require(throws: CassandraClient.ConfigurationError.self) {
+            try self.makeConfiguration(adding: [
+                "tls.enabled": true,
+                "tls.certificate": .init(.string(client.certificatePEM), isSecret: false),
+                "tls.privateKey": .init(.string(client.privateKeyPEM), isSecret: true),
+                "tls.privateKeyPassword": .init(.string("key-password"), isSecret: true),
+            ])
+        }
+        #expect(String(describing: error).contains("privateKeyPassword"), "\(error)")
+    }
+
+    /// Text that is not a private key is refused, and the message does not repeat it.
+    @Test
+    func tlsInvalidPrivateKeyThrowsWithoutEchoingIt() throws {
+        let client = try TLSTestIdentity()
+        let error = try #require(throws: CassandraClient.ConfigurationError.self) {
+            try self.makeConfiguration(adding: [
+                "tls.enabled": true,
+                "tls.certificate": .init(.string(client.certificatePEM), isSecret: false),
+                "tls.privateKey": .init(.string("secret-not-a-key"), isSecret: true),
+            ])
+        }
+        #expect(String(describing: error).contains("privateKey"), "\(error)")
+        #expect(!String(describing: error).contains("secret-not-a-key"), "\(error)")
+    }
+
+    /// A certificate that is not valid PEM fails when the configuration is read and names the key.
+    @Test
+    func tlsInvalidCertificateThrowsNamingTheKey() throws {
+        let error = try #require(
+            throws: CassandraClient.ConfigurationError.self
+        ) {
+            try self.makeConfiguration(adding: [
+                "tls.enabled": true,
+                "tls.trustedCertificates": .init(.stringArray(["not a certificate"]), isSecret: false),
+            ])
+        }
+        #expect(String(describing: error).contains("trustedCertificates[0]"), "\(error)")
+    }
+
+    /// A certificate without a key, or a key without a certificate, cannot authenticate the client.
+    @Test(
+        arguments: [
+            ["tls.certificate": "client-cert"],
+            ["tls.privateKey": "client-key"],
+        ] as [[AbsoluteConfigKey: ConfigValue]]
+    )
+    func tlsClientCredentialsNeedBothHalves(extra: [AbsoluteConfigKey: ConfigValue]) {
+        #expect(throws: CassandraClient.ConfigurationError.self) {
+            try self.makeConfiguration(adding: extra.merging(["tls.enabled": true]) { $1 })
         }
     }
 
     @Test(arguments: [nil, false] as [Bool?])
-    func sslPropertiesSetWhileDisabledWarns(enabled: Bool?) throws {
+    func tlsPropertiesSetWhileDisabledWarns(enabled: Bool?) throws {
         var values: [AbsoluteConfigKey: ConfigValue] = [
-            "ssl.trustedCertificates": .init(.stringArray(["cert-one"]), isSecret: false),
-            "ssl.certificateVerification": "fullVerification",
-            "ssl.certificate": "client-cert",
-            "ssl.privateKey": .init(.string("client-key"), isSecret: true),
-            "ssl.privateKeyPassword": .init(.string("key-password"), isSecret: true),
+            "tls.trustedCertificates": .init(.stringArray(["cert-one"]), isSecret: false),
+            "tls.certificateVerification": "fullVerification",
+            "tls.certificate": "client-cert",
+            "tls.privateKey": .init(.string("client-key"), isSecret: true),
+            "tls.privateKeyPassword": .init(.string("key-password"), isSecret: true),
         ]
         if let enabled {
-            values["ssl.enabled"] = .init(.bool(enabled), isSecret: false)
+            values["tls.enabled"] = .init(.bool(enabled), isSecret: false)
         }
         let (config, logs) = try self.makeConfigurationCapturingLogs(adding: values)
 
-        #expect(config.ssl == nil)
+        #expect(config.transportSecurity.tls == nil)
         let warning = try #require(logs.all.first { $0.level == .warning })
         #expect(logs.all.filter { $0.level == .warning }.count == 1)
         #expect(
             warning.metadata[CassandraClient.ConfigurationLogKey.ignoredKeys]?.description
-                == "ssl.trustedCertificates, ssl.certificateVerification, ssl.certificate, ssl.privateKey, ssl.privateKeyPassword"
+                == "tls.trustedCertificates, tls.certificateVerification, tls.certificate, tls.privateKey, tls.privateKeyPassword"
         )
     }
 
     @Test
-    func sslDisabledWithNoSSLPropertiesDoesNotWarn() throws {
-        let (config, logs) = try self.makeConfigurationCapturingLogs(adding: ["ssl.enabled": false])
-        #expect(config.ssl == nil)
+    func tlsDisabledWithNoTLSPropertiesDoesNotWarn() throws {
+        let (config, logs) = try self.makeConfigurationCapturingLogs(adding: ["tls.enabled": false])
+        #expect(config.transportSecurity.tls == nil)
         #expect(logs.all.filter { $0.level >= .warning }.isEmpty)
     }
 
