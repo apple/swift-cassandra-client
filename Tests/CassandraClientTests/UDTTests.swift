@@ -352,4 +352,62 @@ final class UDTTests: XCTestCase {
         XCTAssertEqual(read.first?.field("a")?.string, "p")
         XCTAssertEqual(read.first?.field("b")?.int32, 9)
     }
+
+    /// `UDT` and `Statement.Value` are `Sendable`: built on one task, bound on another. This only
+    /// compiles because both types are `Sendable`.
+    func testUDTSentAcrossTasks() async throws {
+        let typeName = try await self.makeType()
+        let tableName = "test_\(self.uniqueSuffix())"
+        try await self.cassandraClient.execute(
+            "create table \(tableName) (id uuid primary key, item frozen<\(typeName)>)"
+        )
+
+        let id = UUID()
+        let parameters: [CassandraClient.Statement.Value] = [
+            .uuid(id), .udt(Self.value(a: "sent", b: 3, c: 0.5, d: false, typeName: typeName)),
+        ]
+        // Local snapshot: the test case itself is not `Sendable`.
+        let client = self.cassandraClient
+        try await Task.detached {
+            try await client.execute("insert into \(tableName) (id, item) values (?, ?)", parameters: parameters)
+        }.value
+
+        let rows = try await self.cassandraClient.query(
+            "select item from \(tableName) where id = ?",
+            parameters: [.uuid(id)]
+        )
+        let row = try XCTUnwrap(rows.first)
+        XCTAssertEqual(row.column("item")?.field("a")?.string, "sent")
+        XCTAssertEqual(row.column("item")?.field("b")?.int32, 3)
+    }
+
+    /// `bytesUnsafe` copies the buffer when the `Value` is created, so the buffer may be
+    /// overwritten and freed before the statement runs.
+    func testBytesUnsafeCopiesAtCreation() async throws {
+        let typeName = "udt_test_\(self.uniqueSuffix())"
+        try await self.cassandraClient.execute("create type \(typeName) (data blob)")
+        let tableName = "test_\(self.uniqueSuffix())"
+        try await self.cassandraClient.execute(
+            "create table \(tableName) (id uuid primary key, item frozen<\(typeName)>)"
+        )
+
+        let expected: [UInt8] = [0xDE, 0xAD, 0xBE, 0xEF]
+        let buffer = UnsafeMutableBufferPointer<UInt8>.allocate(capacity: expected.count)
+        _ = buffer.initialize(from: expected)
+        let data = CassandraClient.Statement.Value.bytesUnsafe(UnsafeBufferPointer(buffer))
+        buffer.update(repeating: 0)
+        buffer.deallocate()
+
+        let id = UUID()
+        try await self.cassandraClient.execute(
+            "insert into \(tableName) (id, item) values (?, ?)",
+            parameters: [.uuid(id), .udt(CassandraClient.UDT(typeName: typeName, fields: [("data", data)]))]
+        )
+
+        let rows = try await self.cassandraClient.query(
+            "select item from \(tableName) where id = ?",
+            parameters: [.uuid(id)]
+        )
+        XCTAssertEqual(try XCTUnwrap(rows.first).column("item")?.field("data")?.bytes, expected)
+    }
 }

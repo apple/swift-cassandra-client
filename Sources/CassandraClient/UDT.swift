@@ -20,7 +20,7 @@ extension CassandraClient {
     /// Field values reuse ``CassandraClient/Statement/Value``, so scalars, collections, and
     /// nested UDTs all compose. The `typeName` must match a UDT registered in the session's
     /// keyspace; its data type is resolved from schema metadata at execution time.
-    public struct UDT {
+    public struct UDT: Sendable {
         public let typeName: String
         public let fields: [(name: String, value: Statement.Value)]
 
