@@ -98,7 +98,7 @@ let package = Package(
     name: "swift-cassandra-client",
     platforms: [.macOS(.v15), .iOS(.v18), .tvOS(.v18), .watchOS(.v11), .visionOS(.v2)],
     products: [
-        .library(name: "CassandraClient", targets: ["CassandraClient"])
+        .library(name: "Cassandra", targets: ["Cassandra"])
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-nio-ssl", exact: "2.37.2"),
@@ -162,7 +162,7 @@ let package = Package(
         ),
 
         .target(
-            name: "CassandraClient",
+            name: "Cassandra",
             dependencies: [
                 "CDataStaxDriver",
                 .product(name: "Atomics", package: "swift-atomics"),
@@ -178,9 +178,9 @@ let package = Package(
         ),
 
         .testTarget(
-            name: "CassandraClientTests",
+            name: "CassandraTests",
             dependencies: [
-                "CassandraClient",
+                "Cassandra",
                 "CDataStaxDriver",
                 .product(name: "MetricsTestKit", package: "swift-metrics"),
                 .product(name: "Crypto", package: "swift-crypto"),
@@ -199,7 +199,7 @@ let package = Package(
 package.dependencies.append(
     .package(url: "https://github.com/apple/swift-configuration.git", from: "1.0.0", traits: [])
 )
-for target in package.targets where ["CassandraClient", "CassandraClientTests"].contains(target.name) {
+for target in package.targets where ["Cassandra", "CassandraTests"].contains(target.name) {
     target.dependencies.append(.product(name: "Configuration", package: "swift-configuration"))
 }
 
