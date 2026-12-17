@@ -17,6 +17,9 @@ import Foundation
 
 extension CassandraClient {
     /// Possible ``CassandraClient`` errors.
+    ///
+    /// The `description` argument of each factory is the error's detail message, which ``description``
+    /// appends to a label for the error.
     public struct Error: Swift.Error, Equatable, CustomStringConvertible {
         private enum Code: Equatable {
             case rowsExhausted
@@ -361,6 +364,9 @@ extension CassandraClient {
             }
         }
 
+        /// A fixed label for the error, without the detail message that ``description`` appends.
+        ///
+        /// Request logs and tracing spans record this, since the detail message can echo server text.
         public var shortDescription: String {
             switch self.code {
             case .rowsExhausted:
@@ -541,236 +547,294 @@ extension CassandraClient {
         public static let disconnected = Error(code: .disconnected)
 
         // lib errors
+        /// Driver error `CASS_ERROR_LIB_BAD_PARAMS`: "Bad parameters".
         public static func badParams(_ description: String) -> Error {
             .init(code: .badParams(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_NO_STREAMS`: "No streams available".
         public static func noStreams(_ description: String) -> Error {
             .init(code: .noStreams(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_UNABLE_TO_INIT`: "Unable to initialize".
         public static func unableToInit(_ description: String) -> Error {
             .init(code: .unableToInit(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_MESSAGE_ENCODE`: "Unable to encode message".
         public static func messageEncode(_ description: String) -> Error {
             .init(code: .messageEncode(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_HOST_RESOLUTION`: "Unable to resolve host".
         public static func hostResolution(_ description: String) -> Error {
             .init(code: .hostResolution(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_UNEXPECTED_RESPONSE`: "Unexpected response from server".
         public static func unexpectedResponse(_ description: String) -> Error {
             .init(code: .unexpectedResponse(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_REQUEST_QUEUE_FULL`: "The request queue is full".
         public static func requestQueueFull(_ description: String) -> Error {
             .init(code: .requestQueueFull(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_NO_AVAILABLE_IO_THREAD`: "No available IO threads".
         public static func noAvailableIOThread(_ description: String) -> Error {
             .init(code: .noAvailableIOThread(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_WRITE_ERROR`: "Write error".
         public static func writeError(_ description: String) -> Error {
             .init(code: .writeError(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_NO_HOSTS_AVAILABLE`: "No hosts available".
         public static func noHostsAvailable(_ description: String) -> Error {
             .init(code: .noHostsAvailable(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_INDEX_OUT_OF_BOUNDS`: "Index out of bounds".
         public static func indexOutOfBounds(_ description: String) -> Error {
             .init(code: .indexOutOfBounds(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_INVALID_ITEM_COUNT`: "Invalid item count".
         public static func invalidItemCount(_ description: String) -> Error {
             .init(code: .invalidItemCount(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_INVALID_VALUE_TYPE`: "Invalid value type".
         public static func invalidValueType(_ description: String) -> Error {
             .init(code: .invalidValueType(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_REQUEST_TIMED_OUT`: "Request timed out".
         public static func requestTimedOut(_ description: String) -> Error {
             .init(code: .requestTimedOut(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_UNABLE_TO_SET_KEYSPACE`: "Unable to set keyspace".
         public static func unableToSetKeyspace(_ description: String) -> Error {
             .init(code: .unableToSetKeyspace(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_CALLBACK_ALREADY_SET`: "Callback already set".
         public static func callbackAlreadySet(_ description: String) -> Error {
             .init(code: .callbackAlreadySet(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_INVALID_STATEMENT_TYPE`: "Invalid statement type".
         public static func invalidStatementType(_ description: String) -> Error {
             .init(code: .invalidStatementType(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_NAME_DOES_NOT_EXIST`: "No value or column for name".
         public static func nameDoesNotExist(_ description: String) -> Error {
             .init(code: .nameDoesNotExist(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_UNABLE_TO_DETERMINE_PROTOCOL`: "Unable to find supported protocol version".
         public static func unableToDetermineProtocol(_ description: String) -> Error {
             .init(code: .unableToDetermineProtocol(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_NULL_VALUE`: "NULL value specified".
         public static func nullValue(_ description: String) -> Error {
             .init(code: .nullValue(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_NOT_IMPLEMENTED`: "Not implemented".
         public static func notImplemented(_ description: String) -> Error {
             .init(code: .notImplemented(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_UNABLE_TO_CONNECT`: "Unable to connect".
         public static func unableToConnect(_ description: String) -> Error {
             .init(code: .unableToConnect(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_UNABLE_TO_CLOSE`: "Unable to close".
         public static func unableToClose(_ description: String) -> Error {
             .init(code: .unableToClose(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_NO_PAGING_STATE`: "No paging state".
         public static func noPagingState(_ description: String) -> Error {
             .init(code: .noPagingState(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_PARAMETER_UNSET`: "Parameter unset".
         public static func parameterUnset(_ description: String) -> Error {
             .init(code: .parameterUnset(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_INVALID_ERROR_RESULT_TYPE`: "Invalid error result type".
         public static func invalidErrorResultType(_ description: String) -> Error {
             .init(code: .invalidErrorResultType(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_INVALID_FUTURE_TYPE`: "Invalid future type".
         public static func invalidFutureType(_ description: String) -> Error {
             .init(code: .invalidFutureType(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_INTERNAL_ERROR`: "Internal error".
         public static func internalError(_ description: String) -> Error {
             .init(code: .internalError(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_INVALID_CUSTOM_TYPE`: "Invalid custom type".
         public static func invalidCustomType(_ description: String) -> Error {
             .init(code: .invalidCustomType(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_INVALID_DATA`: "Invalid data".
         public static func invalidData(_ description: String) -> Error {
             .init(code: .invalidData(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_NOT_ENOUGH_DATA`: "Not enough data".
         public static func notEnoughData(_ description: String) -> Error {
             .init(code: .notEnoughData(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_INVALID_STATE`: "Invalid state".
         public static func invalidState(_ description: String) -> Error {
             .init(code: .invalidState(description))
         }
 
+        /// Driver error `CASS_ERROR_LIB_NO_CUSTOM_PAYLOAD`: "No custom payload".
         public static func noCustomPayload(_ description: String) -> Error {
             .init(code: .noCustomPayload(description))
         }
 
         // server errors
+        /// Driver error `CASS_ERROR_SERVER_SERVER_ERROR`: "Server error".
         public static func serverError(_ description: String) -> Error {
             .init(code: .serverError(description))
         }
 
+        /// Driver error `CASS_ERROR_SERVER_PROTOCOL_ERROR`: "Protocol error".
         public static func protocolError(_ description: String) -> Error {
             .init(code: .protocolError(description))
         }
 
+        /// Driver error `CASS_ERROR_SERVER_BAD_CREDENTIALS`: "Bad credentials".
         public static func badCredentials(_ description: String) -> Error {
             .init(code: .badCredentials(description))
         }
 
+        /// Driver error `CASS_ERROR_SERVER_UNAVAILABLE`: "Unavailable".
         public static func serverUnavailable(_ description: String) -> Error {
             .init(code: .serverUnavailable(description))
         }
 
+        /// Driver error `CASS_ERROR_SERVER_OVERLOADED`: "Overloaded".
         public static func serverOverloaded(_ description: String) -> Error {
             .init(code: .serverOverloaded(description))
         }
 
+        /// Driver error `CASS_ERROR_SERVER_IS_BOOTSTRAPPING`: "Is bootstrapping".
         public static func serverBootstrapping(_ description: String) -> Error {
             .init(code: .serverBootstrapping(description))
         }
 
+        /// Driver error `CASS_ERROR_SERVER_TRUNCATE_ERROR`: "Truncate error".
         public static func truncateError(_ description: String) -> Error {
             .init(code: .truncateError(description))
         }
 
+        /// Driver error `CASS_ERROR_SERVER_WRITE_TIMEOUT`: "Write timeout".
         public static func writeTimeout(_ description: String) -> Error {
             .init(code: .writeTimeout(description))
         }
 
+        /// Driver error `CASS_ERROR_SERVER_READ_TIMEOUT`: "Read timeout".
         public static func readTimeout(_ description: String) -> Error {
             .init(code: .readTimeout(description))
         }
 
+        /// Driver error `CASS_ERROR_SERVER_READ_FAILURE`: "Read failure".
         public static func readFailure(_ description: String) -> Error {
             .init(code: .readFailure(description))
         }
 
+        /// Driver error `CASS_ERROR_SERVER_FUNCTION_FAILURE`: "Function failure".
         public static func functionFailure(_ description: String) -> Error {
             .init(code: .functionFailure(description))
         }
 
+        /// Driver error `CASS_ERROR_SERVER_WRITE_FAILURE`: "Write failure".
         public static func writeFailure(_ description: String) -> Error {
             .init(code: .writeFailure(description))
         }
 
+        /// Driver error `CASS_ERROR_SERVER_SYNTAX_ERROR`: "Syntax error".
         public static func syntaxError(_ description: String) -> Error {
             .init(code: .syntaxError(description))
         }
 
+        /// Driver error `CASS_ERROR_SERVER_UNAUTHORIZED`: "Unauthorized".
         public static func unauthorized(_ description: String) -> Error {
             .init(code: .unauthorized(description))
         }
 
+        /// Driver error `CASS_ERROR_SERVER_INVALID_QUERY`: "Invalid query".
         public static func invalidQuery(_ description: String) -> Error {
             .init(code: .invalidQuery(description))
         }
 
+        /// Driver error `CASS_ERROR_SERVER_CONFIG_ERROR`: "Configuration error".
         public static func serverConfigError(_ description: String) -> Error {
             .init(code: .serverConfigError(description))
         }
 
+        /// Driver error `CASS_ERROR_SERVER_ALREADY_EXISTS`: "Already exists".
         public static func alreadyExists(_ description: String) -> Error {
             .init(code: .alreadyExists(description))
         }
 
+        /// Driver error `CASS_ERROR_SERVER_UNPREPARED`: "Unprepared".
         public static func unprepared(_ description: String) -> Error {
             .init(code: .unprepared(description))
         }
 
         // tls errors
+        /// Driver error `CASS_ERROR_SSL_INVALID_CERT`: "Unable to load certificate".
         public static func tlsInvalidCert(_ description: String) -> Error {
             .init(code: .tlsInvalidCert(description))
         }
 
+        /// Driver error `CASS_ERROR_SSL_INVALID_PRIVATE_KEY`: "Unable to load private key".
         public static func tlsInvalidPrivateKey(_ description: String) -> Error {
             .init(code: .tlsInvalidPrivateKey(description))
         }
 
+        /// Driver error `CASS_ERROR_SSL_NO_PEER_CERT`: "No peer certificate".
         public static func tlsNoPeerCert(_ description: String) -> Error {
             .init(code: .tlsNoPeerCert(description))
         }
 
+        /// Driver error `CASS_ERROR_SSL_INVALID_PEER_CERT`: "Invalid peer certificate".
         public static func tlsInvalidPeerCert(_ description: String) -> Error {
             .init(code: .tlsInvalidPeerCert(description))
         }
 
+        /// Driver error `CASS_ERROR_SSL_IDENTITY_MISMATCH`: "Certificate does not match host or IP address".
         public static func tlsIdentityMismatch(_ description: String) -> Error {
             .init(code: .tlsIdentityMismatch(description))
         }
 
+        /// Driver error `CASS_ERROR_SSL_PROTOCOL_ERROR`: "Protocol error".
         public static func tlsProtocolError(_ description: String) -> Error {
             .init(code: .tlsProtocolError(description))
         }
 
+        /// Driver error `CASS_ERROR_SSL_CLOSED`: "Connection closed".
         public static func tlsClosed(_ description: String) -> Error {
             .init(code: .tlsClosed(description))
         }
@@ -811,22 +875,29 @@ extension CassandraClient {
         }
 
         // encryption errors
+        /// Encrypting a value failed.
         public static func encryptionError(_ description: String) -> Error {
             .init(code: .encryptionError(description))
         }
 
+        /// Decrypting a value failed, or the decrypted bytes do not have the size or encoding the read expects.
         public static func decryptionError(_ description: String) -> Error {
             .init(code: .decryptionError(description))
         }
 
+        /// The encryption setup is invalid, for example a malformed key, an invalid
+        /// ``CassandraClient/EncryptionSchema``, or a value with no encryption context.
         public static func encryptionConfigError(_ description: String) -> Error {
             .init(code: .encryptionConfigError(description))
         }
 
+        /// A key name is not in the ``CassandraClient/Encryptor`` key map.
         public static func keyNotFound(_ description: String) -> Error {
             .init(code: .keyNotFound(description))
         }
 
+        /// A driver error with no dedicated factory, holding the raw `CassError` `code` and its message.
+        /// ``description`` shows `unknown` when the message is `nil`.
         public static func other(code: UInt32, description: String?) -> Error {
             .init(code: .other(code: code, description: description))
         }
@@ -863,7 +934,10 @@ extension CassandraClient.Error {
 }
 
 extension CassandraClient {
+    /// An invalid ``CassandraClient/Configuration`` value, such as an empty contact point list or an
+    /// out-of-range port.
     public struct ConfigurationError: Swift.Error, CustomStringConvertible {
+        /// What is wrong with the configuration.
         public let message: String
 
         public var description: String {

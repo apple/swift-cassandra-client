@@ -24,8 +24,8 @@ for the duration of the closure, and shuts it down when the closure returns or t
 
 To own a client for longer, create it with ``CassandraClient/init(configuration:)`` and run
 ``CassandraClient/run()``, for example by adding the client to a swift-service-lifecycle `ServiceGroup`. `run()` shuts
-the client down on graceful shutdown or when its task is cancelled. To stop the client, cancel that task or call
-``CassandraClient/triggerGracefulShutdown()``.
+the client down on graceful shutdown or when its task is cancelled. To stop the client, cancel that task, or trigger
+the `ServiceGroup`'s graceful shutdown.
 
 The client connects when `run()` starts, and queries the configured keyspace. Requests made before then wait for it to connect, so a client created directly must be run. A request on a client that is never run keeps waiting until its task is cancelled.
 
@@ -57,16 +57,15 @@ Returning a model object, having `Model: Codable`:
 Or using free-form transformations on the row:
 
 ```swift
-  let values = try await client.query("select * from table ...") { row in
-    row.column("column_name").int32
-  }
+  let rows = try await client.query("select * from table ...")
+  let values = rows.compactMap { row in row.column("column_name")?.int32 }
 ```
 
 ### Running queries returning large data-sets that do not fit in-memory
 
 ```swift
   // rows is a sequence that one needs to iterate on
-  let rows: Rows = try await client.query("select * from table ...")
+  let rows: CassandraClient.Rows = try await client.query("select * from table ...")
 ```
 
 ## TLS

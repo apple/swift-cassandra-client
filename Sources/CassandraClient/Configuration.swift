@@ -20,10 +20,14 @@ import X509
 extension CassandraClient {
     /// Configuration for the ``CassandraClient``.
     public struct Configuration: Sendable {
+        /// Hostnames or IP addresses of nodes in the cluster.
         public typealias ContactPoints = [String]
 
         /// Provides the initial `ContactPoints` of the Cassandra cluster.
         /// This can be a subset since each Cassandra instance is capable of discovering its peers.
+        ///
+        /// Invoked once when ``CassandraClient/run()`` connects. Connecting waits until the provider calls
+        /// back.
         public var contactPointsProvider:
             @Sendable (@escaping @Sendable (Result<ContactPoints, Swift.Error>) -> Void) -> Void
 
@@ -42,14 +46,18 @@ extension CassandraClient {
         /// Whether and how connections to the cluster are encrypted. Default ``TransportSecurity/plaintext``.
         public var transportSecurity: TransportSecurity = .plaintext
         /// The keyspace the session connects to, used to resolve unqualified table names.
+        ///
+        /// `nil` connects without a keyspace, so every query must qualify its table names. Binding a
+        /// ``CassandraClient/UDT`` parameter, and an encryption table name with no keyspace qualifier, then
+        /// throw, because both resolve against this keyspace.
         public var keyspace: String?
-        /// Number of driver I/O threads. `nil` leaves the driver's default.
+        /// Number of driver I/O threads. `nil` leaves the driver's default of 1.
         public var numIOThreads: UInt32?
         /// Timeout for establishing a connection, rounded up to whole milliseconds. `nil` leaves the
-        /// driver's default.
+        /// driver's default of 5 seconds.
         public var connectTimeout: Duration?
         /// Default timeout for a request, rounded up to whole milliseconds. `nil` leaves the driver's
-        /// default. A statement or batch can override it.
+        /// default of 12 seconds. `.zero` disables the timeout. A statement or batch can override it.
         public var requestTimeout: Duration?
         /// Timeout for resolving a contact point's hostname, rounded up to whole milliseconds. `nil` leaves
         /// the driver's default.
@@ -67,7 +75,8 @@ extension CassandraClient {
         /// Maximum length of each bound value in a log record when ``logBoundValues`` is set.
         internal static let maxLoggedValueLength = 50
 
-        /// Number of connections kept open per host. `nil` leaves the driver's default.
+        /// Number of connections kept open to each host by each I/O thread. `nil` leaves the driver's default
+        /// of 1.
         public var coreConnectionsPerHost: UInt32?
         /// Whether to disable Nagle's algorithm on each connection. Default `true`.
         public var tcpNodelay: Bool = true
@@ -77,10 +86,10 @@ extension CassandraClient {
         /// ``tcpKeepalive`` is `true`. Default `.zero`.
         public var tcpKeepaliveDelay: Duration = .zero
         /// Interval between heartbeat messages on an idle connection, rounded up to whole seconds. `.zero`
-        /// disables heartbeats. `nil` leaves the driver's default.
+        /// disables heartbeats. `nil` leaves the driver's default of 30 seconds.
         public var connectionHeartbeatInterval: Duration?
         /// Time without a heartbeat response after which a connection is closed, rounded up to whole
-        /// seconds. `nil` leaves the driver's default.
+        /// seconds. `nil` leaves the driver's default of 60 seconds.
         public var connectionIdleTimeout: Duration?
         /// Whether the driver retrieves and updates schema metadata. Default `true`.
         ///
@@ -94,29 +103,40 @@ extension CassandraClient {
         public var hostnameResolution: Bool = false
         /// Whether to shuffle the resolved contact points before connecting. Default `true`.
         public var randomizedContactPoints: Bool = true
-        /// The speculative execution policy. `nil` leaves the driver's default.
+        /// The speculative execution policy. `nil` leaves the driver's default, which starts no speculative
+        /// executions, the same as ``SpeculativeExecutionPolicy/disabled``.
         public var speculativeExecutionPolicy: SpeculativeExecutionPolicy?
-        /// When statements are prepared on hosts other than the one that handled the request. `nil` leaves
-        /// the driver's default.
-        public var prepareStrategy: PrepareStrategy?
+        /// Whether a statement prepared on one host is then prepared on every other available host. Default
+        /// `true`.
+        ///
+        /// When `false`, the first execution on each other host fails as unprepared, and the driver
+        /// prepares the statement and retries it, at the cost of an extra round trip.
+        public var prepareOnAllHosts: Bool = true
+        /// Whether the driver prepares its cached statements on a host that comes back up or joins the
+        /// cluster. Default `true`.
+        ///
+        /// When `false`, the first execution of each statement on that host fails as unprepared, and the
+        /// driver prepares the statement and retries it, at the cost of an extra round trip.
+        public var prepareOnUpOrAddHost: Bool = true
         /// Whether to send the `NO_COMPACT` startup option, which puts `COMPACT STORAGE` tables into
         /// compatibility mode. Default `false`.
         public var isNoCompactEnabled: Bool = false
 
-        /// Enables driver metrics emission. Default `false` (off).
-        /// When enabled, the session polls the driver's snapshot and pushes gauges to swift-metrics.
-        public var metricsEnabled: Bool = false
-
-        /// Poller cadence. Default 10 seconds. `nil`, `.zero` or a negative duration disables the poller while
-        /// leaving ``metricsEnabled`` on; a zero interval would busy-loop the poller.
+        /// Cadence of the metrics poller, which pushes the driver's snapshot to swift-metrics as gauges.
+        /// Default 10 seconds. The poller runs inside `run()` whenever this is a positive duration and a
+        /// swift-metrics backend has been bootstrapped. `nil`, `.zero` or a negative duration turns it off.
         public var metricsPollInterval: Duration? = .seconds(10)
 
         /// Optional session name attached as a `session` dimension on every emitted metric.
-        /// Set this to disambiguate metrics when more than one metrics-enabled session runs in a
-        /// process, otherwise their identically-named gauges overwrite each other. `nil` = no dimension.
+        /// Set this to disambiguate metrics when more than one session in a process publishes them,
+        /// otherwise their identically-named gauges overwrite each other. `nil` attaches no dimension; an
+        /// empty string attaches a `session` dimension with an empty value.
         public var metricsSessionName: String? = nil
 
         /// Encryptor for transparent column encryption.
+        ///
+        /// `nil` disables encryption: binding an encrypted ``CassandraClient/Statement/Value`` and decoding an
+        /// ``CassandraClient/Encrypted`` property both throw.
         public var encryptor: Encryptor?
 
         /// Registered encryption schemas.
@@ -127,14 +147,19 @@ extension CassandraClient {
             self.encryptionSchemas[schema.registryKey] = schema
         }
 
-        /// Sets the cluster's consistency level. Default is `.localOne`.
+        /// The default consistency level of a request. ``CassandraClient/Statement/Options/consistency``
+        /// overrides it for a statement.
+        ///
+        /// `nil` leaves the driver's default, ``CassandraClient/Consistency/localOne``.
         public var consistency: CassandraClient.Consistency?
 
-        /// Sets the cluster's serial consistency level for LWT operations.
-        /// Default is `.serial`.
+        /// The default serial consistency level of a request, used by lightweight transactions (LWT).
+        ///
+        /// `nil` leaves the driver's default.
         public var serialConsistency: CassandraClient.SerialConsistency?
 
-        /// The load balancing strategy to use. Default is `nil` which uses ``LoadBalancingStrategy/dataCenterAware(_:)``.
+        /// The load balancing strategy to use. `nil` leaves the driver's default, which is
+        /// ``LoadBalancingStrategy/dataCenterAware(_:)`` with no local data center set.
         public var loadBalancingStrategy: LoadBalancingStrategy?
 
         /// A struct representing the load balancing strategy.
@@ -143,18 +168,25 @@ extension CassandraClient {
                 case roundRobin(RoundRobin)
                 case dataCenterAware(DataCenterAware)
             }
+            /// Settings for ``roundRobin(_:)``, which routes requests to every host in turn. It has none.
             public struct RoundRobin: Sendable, Hashable {
+                /// Creates round robin settings.
                 public init() {}
             }
+            /// Settings for ``dataCenterAware(_:)``, which routes requests to hosts in the local data center.
             public struct DataCenterAware: Sendable, Hashable {
-                /// Sets the local data center name for DC-aware routing policy.
-                /// When set, a DC-aware load balancing policy will be used that prioritizes hosts from this data center.
+                /// The local data center, whose hosts are tried for each request. Hosts in other data
+                /// centers are not used.
+                ///
+                /// `nil` takes the data center of the first contact point the driver connects to, so
+                /// configure only contact points from the local data center.
                 public var localDataCenter: String?
 
                 /// Creates a new data center aware load balancing strategy.
                 ///
                 /// - Parameters:
-                ///   - localDataCenter: Sets the local data center name for DC-aware routing policy.
+                ///   - localDataCenter: The local data center. `nil` takes the data center of the first contact
+                ///     point the driver connects to.
                 public init(
                     localDataCenter: String? = nil
                 ) {
@@ -177,35 +209,101 @@ extension CassandraClient {
         }
 
         /// When the driver starts additional executions of an idempotent request that has not yet completed.
-        @nonexhaustive
-        public enum SpeculativeExecutionPolicy: Sendable, Hashable {
+        public struct SpeculativeExecutionPolicy: CustomStringConvertible, Sendable, Hashable {
+            fileprivate enum Backing: Hashable {
+                case constant(delay: Duration, maxExecutions: Int32)
+                case disabled
+            }
+
+            fileprivate let backing: Backing
+
             /// Starts up to `maxExecutions` additional executions, each `delay` after the previous one. The
             /// delay is rounded up to whole milliseconds.
-            case constant(delay: Duration, maxExecutions: Int32)
+            public static func constant(delay: Duration, maxExecutions: Int32) -> Self {
+                Self(backing: .constant(delay: delay, maxExecutions: maxExecutions))
+            }
             /// Starts no speculative executions.
-            case disabled
-        }
+            public static var disabled: Self { Self(backing: .disabled) }
 
-        /// Where statements are prepared beyond the host that handled the prepare request.
-        @nonexhaustive
-        public enum PrepareStrategy: String, Sendable, Hashable {
-            /// Prepares the statement on every host.
-            case allHosts
-            /// Prepares already-prepared statements on a host when it becomes available again or is added to the
-            /// cluster.
-            case upOrAddHost
+            public var description: String {
+                switch self.backing {
+                case .constant(let delay, let maxExecutions):
+                    return "constant(delay: \(delay), maxExecutions: \(maxExecutions))"
+                case .disabled:
+                    return "disabled"
+                }
+            }
+
+            private init(backing: Backing) {
+                self.backing = backing
+            }
         }
 
         /// The native protocol version used to talk to the cluster.
-        @nonexhaustive
-        public enum ProtocolVersion: Int32, Sendable, CaseIterable {
-            case v1 = 1
-            case v2 = 2
-            case v3 = 3
-            case v4 = 4
-            case v5 = 5
+        public struct ProtocolVersion: RawRepresentable, CustomStringConvertible, Sendable, Hashable {
+            private enum Backing: Int32, Hashable {
+                case v1 = 1
+                case v2 = 2
+                case v3 = 3
+                case v4 = 4
+                case v5 = 5
+            }
+
+            private let backing: Backing
+
+            /// Native protocol version 1.
+            public static var v1: Self { Self(backing: .v1) }
+            /// Native protocol version 2.
+            public static var v2: Self { Self(backing: .v2) }
+            /// Native protocol version 3.
+            public static var v3: Self { Self(backing: .v3) }
+            /// Native protocol version 4.
+            public static var v4: Self { Self(backing: .v4) }
+            /// Native protocol version 5.
+            public static var v5: Self { Self(backing: .v5) }
+
+            /// The version number, such as `4`.
+            public var rawValue: Int32 { self.backing.rawValue }
+
+            public var description: String { "v\(self.rawValue)" }
+
+            /// Creates the version whose number is `rawValue`, or returns `nil` for a number outside 1 through 5.
+            public init?(rawValue: Int32) {
+                guard let backing = Backing(rawValue: rawValue) else { return nil }
+                self.backing = backing
+            }
+
+            private init(backing: Backing) {
+                self.backing = backing
+            }
         }
 
+        /// Creates a configuration that connects to a fixed list of contact points.
+        ///
+        /// The list is not validated: an empty list or a blank entry is not rejected, as with
+        /// ``init(contactPointsProvider:port:protocolVersion:)``. Reading the contact points from a
+        /// `ConfigReader` rejects both.
+        ///
+        /// - Parameters:
+        ///   - contactPoints: The initial contact points of the Cassandra cluster.
+        ///   - port: The port the cluster listens on.
+        ///   - protocolVersion: The native protocol version used to talk to the cluster.
+        public init(contactPoints: ContactPoints, port: Int32, protocolVersion: ProtocolVersion) {
+            self.init(
+                contactPointsProvider: { $0(.success(contactPoints)) },
+                port: port,
+                protocolVersion: protocolVersion
+            )
+        }
+
+        /// Creates a configuration whose contact points are supplied by a callback, for example from service
+        /// discovery.
+        ///
+        /// - Parameters:
+        ///   - contactPointsProvider: Called when the client connects; passes the contact points, or an error
+        ///     that fails the connection, to the callback it is given. See ``contactPointsProvider``.
+        ///   - port: The port the cluster listens on.
+        ///   - protocolVersion: The native protocol version used to talk to the cluster.
         public init(
             contactPointsProvider:
                 @escaping @Sendable (@escaping @Sendable (Result<ContactPoints, Swift.Error>) -> Void) ->
@@ -293,7 +391,7 @@ extension CassandraClient {
                 try cluster.setLoadBalancingStrategy(loadBalancingStrategy)
             }
             try cluster.setUseRandomizedContactPoints(self.randomizedContactPoints)
-            switch self.speculativeExecutionPolicy {
+            switch self.speculativeExecutionPolicy?.backing {
             case .constant(let delay, let maxExecutions):
                 try cluster.setConstantSpeculativeExecutionPolicy(
                     delayInMilliseconds: try delay.driverMilliseconds(
@@ -307,14 +405,8 @@ extension CassandraClient {
             case .none:
                 break
             }
-            switch self.prepareStrategy {
-            case .allHosts:
-                try cluster.setPrepareOnAllHosts(true)
-            case .upOrAddHost:
-                try cluster.setPrepareOnUpOrAddHost(true)
-            case .none:
-                break
-            }
+            try cluster.setPrepareOnAllHosts(self.prepareOnAllHosts)
+            try cluster.setPrepareOnUpOrAddHost(self.prepareOnUpOrAddHost)
             try cluster.setNoCompact(self.isNoCompactEnabled)
             if let value = self.consistency {
                 try cluster.setConsistency(value.cassConsistency)
@@ -690,6 +782,9 @@ extension CassandraClient.Configuration {
             }
         }
 
+        /// Creates TLS settings that verify the peer with ``CertificateVerification/ipAddressVerification``,
+        /// with no trusted certificates and no client credentials. Set ``trustedCertificates`` before
+        /// connecting.
         public init() {}
 
         /// The driver verify flags for ``certificateVerification``. The driver reads these as a bitmask and
@@ -863,6 +958,12 @@ extension CassandraClient.Configuration {
 
     @available(*, unavailable, renamed: "isSchemaMetadataEnabled")
     public var schema: Bool {
+        get { fatalError("unavailable") }
+        set { fatalError("unavailable") }
+    }
+
+    @available(*, unavailable, message: "Use 'prepareOnAllHosts' and 'prepareOnUpOrAddHost' instead.")
+    public var prepareStrategy: Never? {
         get { fatalError("unavailable") }
         set { fatalError("unavailable") }
     }

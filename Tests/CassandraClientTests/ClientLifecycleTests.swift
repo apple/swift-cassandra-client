@@ -246,7 +246,11 @@ final class ClientLifecycleTests: XCTestCase {
         let capture = TestLogCapture()
         let logger = Logger(label: "test", factory: { _ in TestCapturingLogHandler(capture: capture) })
         let client = CassandraClient(configuration: Self.makeConfiguration())
-        let request = Task { try await client.query("select release_version from system.local", logger: logger) }
+        let request = Task {
+            try await withLogger(logger) { _ in
+                try await client.query("select release_version from system.local")
+            }
+        }
         try await Task.sleep(for: .milliseconds(50))
         request.cancel()
         _ = try? await request.value
