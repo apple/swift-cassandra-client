@@ -41,12 +41,15 @@ struct ConfigurationRedactionTests {
             username: "user",
             password: "user-password"
         )
-        var tls = CassandraClient.Configuration.TLS()
-        tls.clientCredentials = try .init(
-            certificateChain: [identity.certificate],
-            privateKey: identity.privateKey
+        configuration.transportSecurity = .tls(
+            CassandraClient.Configuration.TLS(
+                trustedCertificates: [],
+                clientCredentials: try .init(
+                    certificateChain: [identity.certificate],
+                    privateKey: identity.privateKey
+                )
+            )
         )
-        configuration.transportSecurity = .tls(tls)
         return configuration
     }
 

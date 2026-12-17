@@ -18,6 +18,8 @@ import Synchronization
 
 extension CassandraClient {
     /// Resulting row(s) of a Cassandra query. Data are paginated.
+    ///
+    /// A class because it holds mutable paging state, behind a `Mutex`.
     public final class PaginatedRows: Sendable {
         let session: Session
         /// Not `Sendable` (wraps a non-thread-safe `CassStatement*`), but safe here: the `fetchInFlight`

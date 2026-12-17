@@ -49,6 +49,8 @@ extension Data {
 
 extension CassandraClient {
     /// Resulting row(s) of a Cassandra query. Data are returned all at once.
+    ///
+    /// A class because it owns the driver result and frees it in `deinit`; iterators and rows keep it alive.
     public final class Rows: Sequence, Sendable {
         /// This can be `nonisolated(unsafe)` because the docs state a result is read-only and "thread-safe to read or iterate over concurrently".
         /// See Sources/CDataStaxDriver/datastax-cpp-driver/include/cassandra.h
@@ -145,6 +147,8 @@ extension CassandraClient {
         /// An iterator over the rows of a ``CassandraClient/Rows`` result.
         ///
         /// The iterator keeps its result alive, and each ``CassandraClient/Row`` it returns keeps the iterator alive.
+        ///
+        /// A class because it owns the driver iterator and frees it in `deinit`.
         public final class Iterator: IteratorProtocol {
             public typealias Element = Row
 

@@ -18,7 +18,7 @@ for the duration of the closure, and shuts it down when the closure returns or t
 ```swift
   let configuration = CassandraClient.Configuration(...) // Or use CassandraClient.Configuration(configReader:)
   try await CassandraClient.withClient(configuration: configuration) { client in
-    let result = try await client.query(...)
+    let result: CassandraClient.Rows = try await client.query(...)
   }
 ```
 
@@ -34,7 +34,7 @@ The client connects when `run()` starts, and queries the configured keyspace. Re
 Qualify the table name with its keyspace:
 
 ```swift
-  let result = try await client.query("select * from other_keyspace.table ...")
+  let result: CassandraClient.Rows = try await client.query("select * from other_keyspace.table ...")
 ```
 
 If most queries target another keyspace, create a second client with that keyspace configured. Each client keeps its
@@ -57,15 +57,18 @@ Returning a model object, having `Model: Codable`:
 Or using free-form transformations on the row:
 
 ```swift
-  let rows = try await client.query("select * from table ...")
+  let rows: CassandraClient.Rows = try await client.query("select * from table ...")
   let values = rows.compactMap { row in row.column("column_name")?.int32 }
 ```
 
-### Running queries returning large data-sets that do not fit in-memory
+### Running queries returning large data-sets in pages
 
 ```swift
-  // rows is a sequence that one needs to iterate on
-  let rows: CassandraClient.Rows = try await client.query("select * from table ...")
+  // Fetches `pageSize` rows at a time as the sequence is iterated
+  let rows: CassandraClient.PaginatedRows = try await client.query("select * from table ...", pageSize: 100)
+  for try await row in rows {
+    // use `row` here; it is invalidated when the iteration advances
+  }
 ```
 
 ## TLS
@@ -74,8 +77,7 @@ TLS is off by default (`transportSecurity` is `.plaintext`). To turn it on, set 
 
 ```swift
   var configuration = CassandraClient.Configuration(...)
-  var tls = CassandraClient.Configuration.TLS()
-  tls.trustedCertificates = [try Certificate(pemEncoded: caPEM)]
+  var tls = CassandraClient.Configuration.TLS(trustedCertificates: [try Certificate(pemEncoded: caPEM)])
   configuration.transportSecurity = .tls(tls)
 ```
 
@@ -86,17 +88,18 @@ To present a client certificate, set `clientCredentials` to the certificate chai
       certificateChain: [try Certificate(pemEncoded: clientPEM)],
       privateKey: try Certificate.PrivateKey(pemEncoded: keyPEM)
   )
+  configuration.transportSecurity = .tls(tls)
 ```
 
 Certificates must be strict DER encodings, as `X509.Certificate` requires. A certificate that only looser parsers accept is refused when it is read.
 
 ### If you are upgrading
 
-As of 0.13.0 the client verifies both the certificate chain and the server's identity, so a configuration that worked before can start failing two ways. A certificate that doesn't name the address the client connects to fails with `tlsIdentityMismatch`, "Peer certificate subject name does not match". `trustedCertificates` left unset fails with `tlsInvalidPeerCert` and an X509 reason such as "unable to get local issuer certificate". Also, `verifyFlag`'s `.default` case has been removed; use `.noHostnameVerification` (named `.peerCert` in earlier versions) for the previous behavior. A configuration file that still sets the old `ssl.verifyFlag` key now throws when it is read, naming `tls.certificateVerification`, rather than being accepted.
+As of 0.13.0 the client verifies both the certificate chain and the server's identity, so a configuration that worked before can start failing two ways. A certificate that doesn't name the address the client connects to fails with `tlsIdentityMismatch`, "Peer certificate subject name does not match". An empty `trustedCertificates` fails with `tlsInvalidPeerCert` and an X509 reason such as "unable to get local issuer certificate". Also, `verifyFlag`'s `.default` case has been removed; use `.noHostnameVerification` (named `.peerCert` in earlier versions) for the previous behavior. A configuration file that still sets the old `ssl.verifyFlag` key now throws when it is read, naming `tls.certificateVerification`, rather than being accepted.
 
 ### What is verified
 
-For every option except `none`, certificates are checked against `trustedCertificates` only. The driver never falls back to the system trust store, so leaving it unset makes verification fail.
+For every option except `none`, certificates are checked against `trustedCertificates` only. The driver never falls back to the system trust store, so leaving it empty makes verification fail.
 
 By default (`ipAddressVerification`) the client also checks that the certificate belongs to the node it connected to, by matching that node's IP address against an `iPAddress` subject alternative name. For the node reached through a contact point, that is the contact point's resolved address. For nodes discovered from the cluster, it is their `system.peers` `rpc_address`, which need not be a configured contact point.
 

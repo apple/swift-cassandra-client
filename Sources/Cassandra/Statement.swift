@@ -20,6 +20,7 @@ extension CassandraClient {
     ///
     /// Not `Sendable`: a `Statement` must not be used concurrently, or reused/mutated until a prior
     /// `execute` has completed (the driver reads it asynchronously while the request is in flight).
+    /// A class because it owns the driver statement and frees it in `deinit`.
     public final class Statement: CustomStringConvertible {
         internal let query: String
         internal let parameters: [Value]
