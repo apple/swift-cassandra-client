@@ -503,7 +503,7 @@ final class EncryptionIntegrationTests: XCTestCase {
         }
 
         let cql = "select user_id, secret from \(tableName)"
-        let paged: AsyncThrowingMapSequence<CassandraClient.PaginatedRows, UserWithSecret> =
+        let paged: some AsyncSequence<UserWithSecret, any Error> =
             try await client.query(cql, pageSize: 5, options: options)
         var decoded: [UserWithSecret] = []
         for try await user in paged {

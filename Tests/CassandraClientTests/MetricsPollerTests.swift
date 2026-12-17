@@ -49,37 +49,44 @@ final class MetricsPollerTests: XCTestCase {
         m.stats.total_connections = 42
         m.stats.available_connections = 7
         m.stats.exceeded_pending_requests_water_mark = 8
-        m.errors.connection_timeouts = 9
+        m.stats.exceeded_write_bytes_water_mark = 11
+        m.errors.pending_request_timeouts = 12
+        m.errors.connection_timeouts = 13
+        m.errors.request_timeouts = 14
         return CassandraMetrics(metrics: m)
     }
 
     // The pure mapping produces exactly the decided gauges with the snapshot values (µs).
+    /// The decided series, with the values `makeSnapshot()` maps to.
+    private static let expectedGauges: [String: UInt] = [
+        "cassandra.requests.latency_us.min": 1,
+        "cassandra.requests.latency_us.max": 2,
+        "cassandra.requests.latency_us.mean": 3,
+        "cassandra.requests.latency_us.stddev": 4,
+        "cassandra.requests.latency_us.median": 5,
+        "cassandra.requests.latency_us.p75": 6,
+        "cassandra.requests.latency_us.p95": 7,
+        "cassandra.requests.latency_us.p98": 8,
+        "cassandra.requests.latency_us.p99": 9,
+        "cassandra.requests.latency_us.p999": 10,
+        "cassandra.connections.total": 42,
+        "cassandra.errors.connection_timeouts": 13,
+        "cassandra.errors.request_timeouts": 14,
+    ]
+
     func testMappingProducesOnlyDecidedGauges() {
         let pairs = CassandraClient.MetricsMapping.gaugeValues(from: self.makeSnapshot())
         let byName = Dictionary(uniqueKeysWithValues: pairs.map { ($0.name, $0.value) })
 
-        let expected: [String: UInt] = [
-            "cassandra.requests.latency_us.min": 1,
-            "cassandra.requests.latency_us.max": 2,
-            "cassandra.requests.latency_us.mean": 3,
-            "cassandra.requests.latency_us.stddev": 4,
-            "cassandra.requests.latency_us.median": 5,
-            "cassandra.requests.latency_us.p75": 6,
-            "cassandra.requests.latency_us.p95": 7,
-            "cassandra.requests.latency_us.p98": 8,
-            "cassandra.requests.latency_us.p99": 9,
-            "cassandra.requests.latency_us.p999": 10,
-            "cassandra.connections.total": 42,
-        ]
-        XCTAssertEqual(byName, expected)
-        // Exactly 11 series, no duplicates.
-        XCTAssertEqual(pairs.count, 11)
+        XCTAssertEqual(byName, Self.expectedGauges)
+        // 13 series, no duplicates.
+        XCTAssertEqual(pairs.count, 13)
         // No rate or deprecated-field series leak in.
         for name in byName.keys {
             XCTAssertFalse(name.contains("rate"))
             XCTAssertFalse(name.contains("available"))
             XCTAssertFalse(name.contains("water_mark"))
-            XCTAssertFalse(name.contains("timeout"))
+            XCTAssertFalse(name.contains("pending"))
         }
     }
 
@@ -99,6 +106,11 @@ final class MetricsPollerTests: XCTestCase {
             [("session", "svc-a")]
         )
         XCTAssertEqual(total.lastValue, 42)
+        let requestTimeouts = try self.testMetrics.expectMeter(
+            "cassandra.errors.request_timeouts",
+            [("session", "svc-a")]
+        )
+        XCTAssertEqual(requestTimeouts.lastValue, 14)
     }
 
     func testNoDimensionWhenUnnamed() throws {
@@ -109,5 +121,68 @@ final class MetricsPollerTests: XCTestCase {
         XCTAssertEqual(meter.lastValue, 1)
         // No dimensions attached.
         XCTAssertTrue(meter.dimensions.isEmpty)
+    }
+
+    // Building the gauges creates one meter per mapped series under the active factory.
+    func testSnapshotGaugesCreateThirteenMeters() {
+        let factory = TestMetrics()
+        withMetricsFactory(factory) {
+            _ = CassandraClient.SnapshotGauges(sessionName: nil)
+        }
+        XCTAssertEqual(
+            Set(factory.meters.map(\.label)),
+            Set(Self.expectedGauges.keys)
+        )
+        XCTAssertEqual(factory.meters.count, 13)
+    }
+
+    // With no metrics backend the poller returns without waiting for a tick.
+    func testPollerReturnsUnderNoopFactory() async {
+        let session = Self.makeSession()
+        let returned = await Self.pollerReturns(session, factory: NOOPMetricsHandler.instance, within: .seconds(5))
+        XCTAssertTrue(returned)
+    }
+
+    // With a backend the poller keeps running until cancelled, and records nothing while not connected.
+    func testPollerRunsUnderTestFactory() async {
+        let factory = TestMetrics()
+        let session = Self.makeSession()
+        let returned = await Self.pollerReturns(session, factory: factory, within: .milliseconds(200))
+        XCTAssertFalse(returned)
+        XCTAssertTrue(factory.meters.isEmpty)
+    }
+
+    /// A session that is never connected, polling every 10 milliseconds.
+    private static func makeSession() -> CassandraClient.Session {
+        var configuration = CassandraClient.Configuration(
+            contactPoints: ["127.0.0.1"],
+            port: 9042,
+            protocolVersion: .v4
+        )
+        configuration.metricsPollInterval = .milliseconds(10)
+        return CassandraClient.Session(configuration: configuration)
+    }
+
+    /// Whether the poller returns on its own before `timeout`. Cancels it otherwise.
+    private static func pollerReturns(
+        _ session: CassandraClient.Session,
+        factory: any MetricsFactory,
+        within timeout: Duration
+    ) async -> Bool {
+        await withTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                await withMetricsFactory(factory) {
+                    await session.runMetricsPoller()
+                }
+                return true
+            }
+            group.addTask {
+                try? await Task.sleep(for: timeout)
+                return false
+            }
+            let first = await group.next() ?? false
+            group.cancelAll()
+            return first
+        }
     }
 }

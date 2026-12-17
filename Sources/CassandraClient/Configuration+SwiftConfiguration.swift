@@ -22,10 +22,11 @@ extension CassandraClient.Configuration {
     ///
     /// Unless noted otherwise, each key maps onto the property of the same name, an absent key leaves that
     /// property at its default, and every value is read once here — later provider updates do not affect the
-    /// returned configuration. `contactPoints` is the only exception.
+    /// returned configuration. `contactPoints` is the only exception. A value of the wrong type for an
+    /// optional key is ignored, and the default applies.
     ///
     /// To supply the contact points in code instead — e.g. from service discovery — use
-    /// ``init(configReader:contactPointsProvider:logger:)``, which reads every other key exactly as this
+    /// ``init(configReader:contactPointsProvider:)``, which reads every other key as this
     /// initializer does.
     ///
     /// ## Configuration keys:
@@ -56,25 +57,25 @@ extension CassandraClient.Configuration {
     /// - `hostnameResolution` (bool, optional, default: false): Whether to perform reverse DNS lookups on cluster hosts.
     /// - `randomizedContactPoints` (bool, optional, default: true): Whether to shuffle the resolved contact points.
     /// - `isNoCompactEnabled` (bool, optional, default: false): Whether to send the `NO_COMPACT` startup option.
+    /// - `prepareOnAllHosts` (bool, optional, default: true): Whether a statement prepared on one host is then
+    ///   prepared on every other available host.
+    /// - `prepareOnUpOrAddHost` (bool, optional, default: true): Whether cached statements are prepared on a host
+    ///   that comes back up or joins the cluster.
     /// - `consistency` (string, optional): Consistency level, one of the levels of ``CassandraClient/Consistency``.
     /// - `serialConsistency` (string, optional): Serial consistency level for LWT operations, one of the levels of ``CassandraClient/SerialConsistency``.
-    /// - `prepareStrategy` (string, optional): When to prepare statements, one of the cases from ``CassandraClient/Configuration/PrepareStrategy``.
-    /// - `metricsEnabled` (bool, optional): Whether driver metrics are emitted.
-    /// - `metricsPollIntervalMillis` (int, optional): ``metricsPollInterval``, in milliseconds. `0` leaves ``metricsEnabled`` on but stops the poller.
+    /// - `metricsPollIntervalMillis` (int, optional): ``metricsPollInterval``, in milliseconds. `0` turns the poller off.
+    ///   A negative value or one above `UInt32.max` throws.
     /// - `metricsSessionName` (string, optional): Value of the `session` dimension on emitted metrics.
     /// - `tls` (scoped, optional): TLS configuration read by ``CassandraClient/Configuration/TLS/init(configReader:)``.
     ///   Only applied if `tls.enabled` is `true`. If it is not, but other `tls` keys are set, those keys are
-    ///   ignored and a warning is logged to `logger`.
+    ///   ignored and a warning is logged to `Logger.current`.
     /// - `loadBalancingStrategy` (scoped, optional): Load balancing strategy read by
     ///   ``CassandraClient/Configuration/LoadBalancingStrategy/init(configReader:)``. Only applied if
     ///   `loadBalancingStrategy.strategy` is present.
-    /// - `speculativeExecutionPolicy` (scoped, optional): Speculative execution policy, one of the cases from ``CassandraClient/Configuration/SpeculativeExecutionPolicy``.
+    /// - `speculativeExecutionPolicy` (scoped, optional): Speculative execution policy read by ``CassandraClient/Configuration/SpeculativeExecutionPolicy/init(configReader:)``.
     ///
     /// A custom ``authenticator``, ``encryptor`` and ``encryptionSchemas`` cannot be expressed in
     /// configuration and must be set in code.
-    ///
-    /// The keys `schema`, `compact`, `connectionHeartbeatInterval` and `connectionIdleTimeout` were replaced, and
-    /// the `ssl` scope was renamed to `tls`. Setting one throws, naming its replacement, rather than being ignored.
     ///
     /// - Throws: If a value is out of range or is not one of the accepted values for its key, a required key is
     ///   missing, or a replaced key is set. `contactPoints` is
@@ -82,9 +83,7 @@ extension CassandraClient.Configuration {
     ///
     /// - Parameters:
     ///   - configReader: The reader to read configuration from.
-    ///   - logger: The `Logger` for configuration warnings, such as TLS properties set while TLS is disabled.
-    ///     Defaults to the task-local `Logger.current`.
-    public init(configReader: ConfigReader, logger: Logger = Logger.current) throws {
+    public init(configReader: ConfigReader) throws {
         // Read once here so a malformed list is a configuration error at init rather than a connect-time
         // failure. The value is deliberately discarded: the provider below re-reads on every cluster
         // creation so that a reloading provider's new seeds take effect without a process restart.
@@ -101,15 +100,15 @@ extension CassandraClient.Configuration {
             protocolVersion: protocolVersion
         )
 
-        try self.read(from: configReader, logger: logger)
+        try self.read(from: configReader, logger: Logger.current)
     }
 
     /// Initializes ``CassandraClient/Configuration`` from a `ConfigReader`, with the cluster's contact
     /// points supplied in code rather than read from configuration.
     ///
     /// Use this initializer when the contact points come from somewhere other than configuration — service
-    /// discovery, for example. Every key documented on ``init(configReader:logger:)`` is read in the same way,
-    /// except `contactPoints`, which is ignored here. A warning is logged to `logger` if it is set.
+    /// discovery, for example. Every key documented on ``init(configReader:)`` is read in the same way,
+    /// except `contactPoints`, which is ignored here. A warning is logged to `Logger.current` if it is set.
     ///
     /// - Throws: If a value is out of range or is not one of the accepted values for its key, or a required
     ///   key is missing.
@@ -119,15 +118,13 @@ extension CassandraClient.Configuration {
     ///   - contactPointsProvider: Provides the initial `ContactPoints` of the Cassandra cluster, and is
     ///     invoked once per cluster creation. This can be a subset since each Cassandra instance is capable
     ///     of discovering its peers.
-    ///   - logger: The `Logger` for configuration warnings, such as TLS properties set while TLS is disabled.
-    ///     Defaults to the task-local `Logger.current`.
     public init(
         configReader: ConfigReader,
         contactPointsProvider:
             @escaping @Sendable (@escaping @Sendable (Result<ContactPoints, Swift.Error>) -> Void) ->
-            Void,
-        logger: Logger = Logger.current
+            Void
     ) throws {
+        let logger = Logger.current
         if configReader.stringArray(forKey: "contactPoints") != nil {
             logger.warning(
                 "'contactPoints' is set but the contact points are supplied in code, so the key is ignored.",
@@ -228,14 +225,16 @@ extension CassandraClient.Configuration {
         if let value = configReader.bool(forKey: "isNoCompactEnabled") {
             self.isNoCompactEnabled = value
         }
+        if let value = configReader.bool(forKey: "prepareOnAllHosts") {
+            self.prepareOnAllHosts = value
+        }
+        if let value = configReader.bool(forKey: "prepareOnUpOrAddHost") {
+            self.prepareOnUpOrAddHost = value
+        }
 
         self.consistency = try configReader.string(forKey: "consistency")
         self.serialConsistency = try configReader.string(forKey: "serialConsistency")
-        self.prepareStrategy = try configReader.string(forKey: "prepareStrategy")
 
-        if let value = configReader.bool(forKey: "metricsEnabled") {
-            self.metricsEnabled = value
-        }
         if let value = try configReader.milliseconds(forKey: "metricsPollIntervalMillis") {
             self.metricsPollInterval = value
         }
@@ -296,6 +295,14 @@ extension CassandraClient.Configuration {
                 "'ssl.verifyFlag' was renamed to 'tls.certificateVerification', with renamed values"
             ),
             ("ssl.cert", false, "'ssl.cert' was renamed to 'tls.certificate'"),
+            (
+                "prepareStrategy", false,
+                "'prepareStrategy' was replaced by the bool keys 'prepareOnAllHosts' and 'prepareOnUpOrAddHost'"
+            ),
+            (
+                "metricsEnabled", false,
+                "'metricsEnabled' was removed; the poller runs when a metrics backend is bootstrapped, and 'metricsPollIntervalMillis' set to 0 turns it off"
+            ),
         ]
         for entry in replaced where configReader.hasValue(forKey: entry.key, isSecret: entry.isSecret) {
             throw CassandraClient.ConfigurationError(message: entry.message)

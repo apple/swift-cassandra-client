@@ -68,6 +68,7 @@ extension CassandraClient {
         /// The password for ``username``.
         public var password: String
 
+        /// Creates an authenticator that logs in as `username` with `password`.
         public init(username: String, password: String) {
             self.username = username
             self.password = password

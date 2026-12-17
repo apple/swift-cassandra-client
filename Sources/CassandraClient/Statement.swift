@@ -1017,6 +1017,7 @@ extension CassandraClient {
             }
         }
 
+        /// Per-statement execution options, applied on top of the session's ``CassandraClient/Configuration``.
         public struct Options: Sendable, CustomStringConvertible {
             /// Sets the statement's consistency level. `nil` inherits
             /// ``CassandraClient/Configuration/consistency``.
@@ -1048,6 +1049,9 @@ extension CassandraClient {
             public var isIdempotent: Bool = false
 
             /// Closure that extracts encryption context from each row during Codable decoding.
+            ///
+            /// `nil` builds the context from ``encryptionTable`` instead. If both are `nil`, decoding an
+            /// ``CassandraClient/Encrypted`` property throws.
             public var encryptionContextBuilder:
                 (
                     @Sendable (CassandraClient.Row) throws -> CassandraClient.EncryptionContext.Base
@@ -1057,6 +1061,9 @@ extension CassandraClient {
             /// Use `"table"` (combined with the session keyspace) or `"keyspace.table"` for cross-keyspace queries.
             /// When set and a matching ``EncryptionSchema`` is registered, the decoder builds
             /// ``EncryptionContext/Base`` automatically. ``encryptionContextBuilder`` takes precedence if both are set.
+            ///
+            /// `nil` falls back to ``CassandraClient/PreparedStatement/encryptionTable`` when executing a prepared
+            /// statement. Otherwise no binding validation or automatic context building runs.
             ///
             /// - Important: The query must SELECT all primary key columns registered in the schema.
             ///   The decoder reads these columns from each result row to build the ``PrimaryKey`` for key derivation.
@@ -1076,6 +1083,8 @@ extension CassandraClient {
                 self.encryptionContextBuilder != nil || self.encryptionTable != nil
             }
 
+            /// Creates options with the given consistency, timeout and idempotence. Set the encryption options on
+            /// the result.
             public init(
                 consistency: CassandraClient.Consistency? = nil,
                 requestTimeout: Duration? = nil,

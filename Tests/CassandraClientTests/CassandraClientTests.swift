@@ -14,6 +14,7 @@
 
 import Foundation
 import Logging
+import MetricsTestKit
 import ServiceLifecycle
 import XCTest
 
@@ -91,12 +92,26 @@ final class Tests: XCTestCase {
 
     // The metrics poller runs as a child of `run()`; cancelling `run()` must end it too.
     func testRunWithMetricsPollerReturnsOnCancellation() async throws {
+        // The poller starts only once a metrics backend is bootstrapped.
+        MetricsTestSupport.bootstrap()
+        let session = "run-cancellation"
         var configuration: CassandraClient.Configuration = self.configuration
-        configuration.metricsEnabled = true
         configuration.metricsPollInterval = .milliseconds(10)
+        configuration.metricsSessionName = session
         let client = CassandraClient(configuration: configuration)
         let running = Task { try await client.run() }
         _ = try await client.query("select release_version from system.local")
+        // The poller has ticked once the connection gauge holds a value.
+        let deadline = ContinuousClock.now + .seconds(5)
+        while (try? MetricsTestSupport.testMetrics.expectMeter("cassandra.connections.total", [("session", session)]))?
+            .lastValue == nil
+        {
+            guard ContinuousClock.now < deadline else {
+                XCTFail("the metrics poller never ticked")
+                break
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
         running.cancel()
         try await running.value
         await Self.assertDisconnected(client)
@@ -110,24 +125,6 @@ final class Tests: XCTestCase {
         _ = try await client.query("select release_version from system.local")
         await serviceGroup.triggerGracefulShutdown()
         try await running.value
-        await Self.assertDisconnected(client)
-    }
-
-    func testTriggerGracefulShutdownEndsRunAndShutsClientDown() async throws {
-        let client = CassandraClient(configuration: self.configuration)
-        let running = Task { try await client.run() }
-        // The request completes only once `run()` has connected.
-        _ = try await client.query("select release_version from system.local")
-        client.triggerGracefulShutdown()
-        try await running.value
-        await Self.assertDisconnected(client)
-    }
-
-    // A request to stop made before `run()` starts is remembered.
-    func testTriggerGracefulShutdownBeforeRunEndsRun() async throws {
-        let client = CassandraClient(configuration: self.configuration)
-        client.triggerGracefulShutdown()
-        try await client.run()
         await Self.assertDisconnected(client)
     }
 
@@ -550,7 +547,7 @@ final class Tests: XCTestCase {
                     }
                 }
 
-                let rows = try await client.query("select id, data from \(tableName);") {
+                let rows = try await client.query("select id, data from \(tableName);").compactMap {
                     $0.column(0)?.int32
                 }
                 XCTAssertEqual(rows.count, count, "result count should match")
