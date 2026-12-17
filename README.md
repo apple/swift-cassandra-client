@@ -29,10 +29,13 @@ let serviceGroup = ServiceGroup(services: [client], logger: logger)
 try await serviceGroup.run()
 ```
 
-To stop the client, cancel the task that runs `run()`, or ask it to stop gracefully with `triggerGracefulShutdown()`. `run()` then shuts the client down and returns:
+To stop the client, cancel the task that runs `run()`, or, when the client runs in a `ServiceGroup`, trigger the group's graceful shutdown. `run()` then shuts the client down and returns:
 
 ```swift
-client.triggerGracefulShutdown()
+let running = Task { try await client.run() }
+// ...
+running.cancel()
+try await running.value
 ```
 
 The client connects when `run()` starts, and queries the configured keyspace. Requests made before then wait for it to connect, so a client created directly must be run. A request on a client that is never run keeps waiting until its task is cancelled.
@@ -65,22 +68,33 @@ let result: [Model] = try await client.query("select * from table ...")
 Or using free-form transformations on the row:
 
 ```swift
-let values = try await client.query("select * from table ...") { row in
-  row.column(<COLUMN_NAME>).int32
-}
+let rows = try await client.query("select * from table ...")
+let values = rows.compactMap { row in row.column("column_name")?.int32 }
 ```
 
 ### Running queries returning large datasets that do not fit in memory
 
 ```swift
 // `rows` is a sequence that one needs to iterate on
-let rows: Rows = try await client.query("select * from table ...")
+let rows: CassandraClient.Rows = try await client.query("select * from table ...")
 ```
 
 ### Logging
 
 Each request logs to the task-local `Logger.current`, so metadata bound with swift-log's `withLogger` reaches the
-client's log records. Pass `logger:` to a request to use a different logger.
+client's log records. To use a different logger, bind it with `withLogger` around the requests:
+
+```swift
+try await withLogger(logger) { _ in
+  try await client.execute("create table ...")
+}
+```
+
+An `Encryptor` keeps the logger it was created with, which defaults to `Logger.current` at creation.
+
+### Metrics
+
+While `run()` runs, the client publishes the driver's metrics as swift-metrics gauges every `metricsPollInterval`. Bootstrap the metrics backend before `run()` starts: the poller does not start otherwise.
 
 ## TLS
 

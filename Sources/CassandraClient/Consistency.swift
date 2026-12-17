@@ -56,10 +56,12 @@ extension CassandraClient {
         /// One replica in the local data center must respond.
         public static var localOne: Self { Self(backing: .localOne) }
 
+        /// The level's name as written in Swift, such as `"localQuorum"`.
         public var rawValue: String { self.backing.rawValue }
 
         public var description: String { self.rawValue }
 
+        /// Creates the level whose ``rawValue`` is `rawValue`, or returns `nil` if no level has that name.
         public init?(rawValue: String) {
             guard let backing = Backing(rawValue: rawValue) else { return nil }
             self.backing = backing
@@ -129,10 +131,12 @@ extension CassandraClient {
         /// As ``serial``, with the Paxos phase confined to the local data center.
         public static var localSerial: Self { Self(backing: .localSerial) }
 
+        /// The level's name as written in Swift, such as `"localSerial"`.
         public var rawValue: String { self.backing.rawValue }
 
         public var description: String { self.rawValue }
 
+        /// Creates the level whose ``rawValue`` is `rawValue`, or returns `nil` if no level has that name.
         public init?(rawValue: String) {
             guard let backing = Backing(rawValue: rawValue) else { return nil }
             self.backing = backing

@@ -134,11 +134,13 @@ extension CassandraClient {
         public struct Configuration: Sendable {
             /// The batch kind. Defaults to `.logged`.
             public var type: Kind = .logged
-            /// The batch's consistency level.
+            /// The batch's consistency level. `nil` inherits ``CassandraClient/Configuration/consistency``.
             public var consistency: CassandraClient.Consistency?
-            /// The batch's serial consistency level for conditional updates.
+            /// The batch's serial consistency level for conditional updates. `nil` inherits
+            /// ``CassandraClient/Configuration/serialConsistency``.
             public var serialConsistency: CassandraClient.SerialConsistency?
-            /// The batch's write timestamp.
+            /// The batch's write timestamp, sent with microsecond precision. `nil` lets the driver's client-side
+            /// timestamp generator assign one.
             public var timestamp: Foundation.Date?
             /// The batch's request timeout, rounded up to whole milliseconds. `nil` inherits
             /// ``CassandraClient/Configuration/requestTimeout``.
@@ -148,9 +150,11 @@ extension CassandraClient {
             public var isIdempotent: Bool = false
             /// Whether tracing is enabled for this batch. Default `false`.
             public var tracing: Bool = false
-            /// The keyspace for the batch.
+            /// The keyspace for the batch, which overrides the session's keyspace from protocol v5. `nil` uses the
+            /// keyspace of the first statement in the batch that has one.
             public var keyspace: String?
 
+            /// Creates a configuration with all options at their defaults.
             public init() {}
         }
     }

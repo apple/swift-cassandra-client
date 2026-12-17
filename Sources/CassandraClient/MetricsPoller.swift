@@ -18,9 +18,10 @@ extension CassandraClient {
     /// Maps a driver snapshot onto the set of gauges published by the metrics poller.
     ///
     /// Kept free of scheduling so it can be unit-tested with a synthesized snapshot. Only the
-    /// latency percentiles and total connection count are published; the driver's pre-computed
-    /// rates and the deprecated snapshot fields are excluded (a metrics backend derives rate from
-    /// a request counter, and the deprecated fields carry no signal).
+    /// latency percentiles, total connection count and the connection and request timeout counts are
+    /// published. The driver's pre-computed rates are excluded, since a metrics backend derives rate from
+    /// a request counter. So are the fields the driver marks deprecated (available connections, the two
+    /// water marks and pending request timeouts), which carry no signal.
     internal enum MetricsMapping {
         /// The `(name, value)` pairs to record for `metrics`, latencies in microseconds.
         static func gaugeValues(from metrics: CassandraMetrics) -> [(name: String, value: UInt)] {
@@ -36,6 +37,8 @@ extension CassandraClient {
                 (RequestMetric.latencyP99, metrics.requestsPercentile99th),
                 (RequestMetric.latencyP999, metrics.requestsPercentile999th),
                 (ConnectionMetric.total, metrics.statsTotalConnections),
+                (TimeoutMetric.connectionTimeouts, metrics.errorsConnectionTimeouts),
+                (TimeoutMetric.requestTimeouts, metrics.errorsRequestTimeouts),
             ]
         }
     }

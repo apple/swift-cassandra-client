@@ -15,7 +15,7 @@
 // MARK: - Centralised metric string constants
 
 extension CassandraClient {
-    /// Driver request-latency gauge names, in microseconds (see ``CassandraMetrics``).
+    /// Driver request-latency gauge names, in microseconds (see `CassandraMetrics`).
     internal enum RequestMetric {
         static let latencyMin = "cassandra.requests.latency_us.min"
         static let latencyMax = "cassandra.requests.latency_us.max"
@@ -32,6 +32,12 @@ extension CassandraClient {
     /// Driver connection gauge names.
     internal enum ConnectionMetric {
         static let total = "cassandra.connections.total"
+    }
+
+    /// Driver timeout gauge names, each a running count of occurrences.
+    internal enum TimeoutMetric {
+        static let connectionTimeouts = "cassandra.errors.connection_timeouts"
+        static let requestTimeouts = "cassandra.errors.request_timeouts"
     }
 
     /// Dimension keys shared by the emitted metrics.

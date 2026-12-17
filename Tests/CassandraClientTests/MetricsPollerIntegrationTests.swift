@@ -73,7 +73,6 @@ final class MetricsPollerIntegrationTests: XCTestCase {
         let session = "v2"
         let dims = [("session", session)]
         var configuration = self.makeConfiguration()
-        configuration.metricsEnabled = true
         configuration.metricsPollInterval = .milliseconds(100)
         configuration.metricsSessionName = session
 
@@ -86,14 +85,11 @@ final class MetricsPollerIntegrationTests: XCTestCase {
             let total = try XCTUnwrap(meter)
             XCTAssertGreaterThan(try XCTUnwrap(total.lastValue), 0)
 
-            // Every gauge must equal the corresponding field of a same-moment `getMetrics()` reading
-            // (µs preserved). The driver's histogram is cumulative and frozen while idle, so once the
-            // request's latency is folded in, one snapshot matches all 11 gauges exactly. Retry to skip
-            // any tick that lands mid-drain; converges on the first consistent snapshot while idle.
+            // Gauges must match a same-moment snapshot; retry to skip a request landing between reads.
             let deadline = Date().addingTimeInterval(5)
             var lastMismatch: String?
             repeat {
-                let snapshot = client.getMetrics()
+                let snapshot = client.defaultSession.getMetrics()
                 let expected = CassandraClient.MetricsMapping.gaugeValues(from: snapshot)
                 lastMismatch =
                     expected.first { pair in
@@ -104,7 +100,7 @@ final class MetricsPollerIntegrationTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(20))
             } while Date() < deadline
             XCTFail(
-                "gauges never matched a same-moment getMetrics() snapshot; last mismatch: \(lastMismatch ?? "?")"
+                "gauges never matched a same-moment session snapshot; last mismatch: \(lastMismatch ?? "?")"
             )
         }
     }
@@ -114,7 +110,6 @@ final class MetricsPollerIntegrationTests: XCTestCase {
         let session = "v3"
         let dims = [("session", session)]
         var configuration = self.makeConfiguration()
-        configuration.metricsEnabled = true
         configuration.metricsPollInterval = .milliseconds(50)
         configuration.metricsSessionName = session
 
@@ -137,44 +132,33 @@ final class MetricsPollerIntegrationTests: XCTestCase {
         }
     }
 
-    // With metrics disabled no gauge series are ever created.
-    func testDisabledCreatesNoGauges() async throws {
-        var configuration = self.makeConfiguration()
-        configuration.metricsEnabled = false
-        configuration.metricsPollInterval = .milliseconds(50)
-        configuration.metricsSessionName = "v4"
-
-        try await CassandraClient.withClient(configuration: configuration) { client in
-            _ = try await client.query("select release_version from system.local")
-            try await Task.sleep(for: .milliseconds(400))  // several would-be intervals
-        }
-
-        XCTAssertTrue(
-            self.testMetrics.meters.allSatisfy { $0.label != self.connectionsTotal },
-            "no gauges should exist when metrics are disabled"
-        )
+    // With a nil interval the poller is off and no gauge series are created for the session.
+    func testNilIntervalDisablesPoller() async throws {
+        try await self.assertIntervalDisablesPoller(nil, session: "v4")
     }
 
-    // metricsEnabled but interval nil or 0 => poller off, no gauges.
-    func testNilAndZeroIntervalDisablePoller() async throws {
-        try await self.assertIntervalDisablesPoller(nil)
-        try await self.assertIntervalDisablesPoller(.zero)
+    // A zero or negative interval turns the poller off too.
+    func testZeroAndNegativeIntervalDisablePoller() async throws {
+        try await self.assertIntervalDisablesPoller(.zero, session: "v5")
+        try await self.assertIntervalDisablesPoller(.milliseconds(-1), session: "v6")
     }
 
-    private func assertIntervalDisablesPoller(_ interval: Duration?) async throws {
-        self.testMetrics.reset()
+    private func assertIntervalDisablesPoller(_ interval: Duration?, session: String) async throws {
         var configuration = self.makeConfiguration()
-        configuration.metricsEnabled = true
         configuration.metricsPollInterval = interval
-        configuration.metricsSessionName = "v5"
+        configuration.metricsSessionName = session
 
         try await CassandraClient.withClient(configuration: configuration) { client in
             _ = try await client.query("select release_version from system.local")
-            try await Task.sleep(for: .milliseconds(300))
+            try await Task.sleep(for: .milliseconds(300))  // several would-be intervals
         }
 
+        // The test backend is process-wide and other clients may publish, so only this session's series count.
         XCTAssertTrue(
-            self.testMetrics.meters.allSatisfy { $0.label != self.connectionsTotal },
+            self.testMetrics.meters.allSatisfy { meter in
+                meter.label != self.connectionsTotal
+                    || !meter.dimensions.contains { $0.0 == "session" && $0.1 == session }
+            },
             "interval \(String(describing: interval)) should not schedule the poller"
         )
     }

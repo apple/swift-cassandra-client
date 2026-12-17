@@ -27,8 +27,11 @@ extension CassandraClient {
     /// Renaming keyspace, table, or column after data has been encrypted
     /// will make that data permanently unreadable.
     public struct EncryptionContext: Hashable {
+        /// Keyspace of the encrypted column. Part of the key derivation input.
         public let keyspace: String
+        /// Table of the encrypted column. Part of the key derivation input.
         public let table: String
+        /// Name of the encrypted column. Part of the key derivation input.
         public let column: String
         /// Full primary key (partition key + clustering columns), built via ``PrimaryKey/init(from:)``.
         public let primaryKey: PrimaryKey
@@ -44,16 +47,21 @@ extension CassandraClient {
 
         /// Base context without a column name. Use ``forColumn(_:)`` to produce a full ``EncryptionContext``.
         public struct Base: Sendable, Hashable {
+            /// Keyspace of the row.
             public let keyspace: String
+            /// Table of the row.
             public let table: String
+            /// Full primary key of the row, built via ``PrimaryKey/init(from:)``.
             public let primaryKey: PrimaryKey
 
+            /// Creates a base context for the row identified by `primaryKey` in `keyspace.table`.
             public init(keyspace: String, table: String, primaryKey: PrimaryKey) {
                 self.keyspace = keyspace
                 self.table = table
                 self.primaryKey = primaryKey
             }
 
+            /// Returns the full context for `column` in this row.
             public func forColumn(_ column: String) -> EncryptionContext {
                 EncryptionContext(
                     keyspace: self.keyspace,
@@ -81,6 +89,8 @@ extension CassandraClient {
     public struct PrimaryKey: Sendable, Hashable {
         internal let data: Data
 
+        /// Creates a primary key from `components`, in order. Writing and reading a row must pass the same
+        /// components in the same order.
         public init(from components: CassandraClient.KeyComponent...) {
             self.init(from: components)
         }
@@ -108,10 +118,12 @@ extension CassandraClient {
         /// The serialized bytes for this component.
         internal let bytes: Data
 
+        /// A component holding the UTF-8 bytes of `value`.
         public static func string(_ value: String) -> KeyComponent {
             KeyComponent(bytes: Data(value.utf8))
         }
 
+        /// A component holding the 16 bytes of `value`.
         public static func uuid(_ value: Foundation.UUID) -> KeyComponent {
             let t = value.uuid
             return KeyComponent(
@@ -122,20 +134,24 @@ extension CassandraClient {
             )
         }
 
+        /// A component holding `value` as 4 big-endian bytes.
         public static func int32(_ value: Int32) -> KeyComponent {
             var be = value.bigEndian
             return KeyComponent(bytes: Data(bytes: &be, count: 4))
         }
 
+        /// A component holding `value` as 8 big-endian bytes.
         public static func int64(_ value: Int64) -> KeyComponent {
             var be = value.bigEndian
             return KeyComponent(bytes: Data(bytes: &be, count: 8))
         }
 
+        /// A component holding the bytes of `value` unchanged.
         public static func data(_ value: Data) -> KeyComponent {
             KeyComponent(bytes: value)
         }
 
+        /// A component holding `value` as whole milliseconds since 1970, in 8 big-endian bytes.
         public static func date(_ value: Date) -> KeyComponent {
             var be = Int64(value.timeIntervalSince1970 * 1000).bigEndian
             return KeyComponent(bytes: Data(bytes: &be, count: 8))
@@ -149,10 +165,12 @@ extension CassandraClient {
     /// Wrapper that marks a value for transparent encryption on the write path
     /// and decryption on the read path via Codable.
     public struct Encrypted<T>: Codable where T: Codable {
+        /// The plaintext value.
         public let value: T
+        /// Wraps `value`. Pass it to a `Statement.Value.encrypted…` factory to encrypt it on write.
         public init(_ value: T) { self.value = value }
 
-        /// Always throws — decoding is intercepted by `RowDecodingContainer` before this is called.
+        /// Throws. Decoding is intercepted by `RowDecodingContainer` before this is called.
         /// This conformance exists so `Encrypted<T>` satisfies the `Codable` requirement on struct fields.
         /// Using `Encrypted<T>` with a standard `Decoder` (e.g. `JSONDecoder`) is not supported.
         public init(from decoder: Decoder) throws {
@@ -161,6 +179,7 @@ extension CassandraClient {
             )
         }
 
+        /// Throws. Use a `Statement.Value.encrypted…` factory on the write path instead.
         public func encode(to encoder: Encoder) throws {
             throw CassandraClient.Error.encryptionError(
                 "Encrypted<T> cannot be encoded directly. Use Statement.Value.encryptedXxx() on the write path."
@@ -348,6 +367,11 @@ extension CassandraClient {
             )
         }
 
+        /// Add a root key to the key map, so data encrypted with it can be decrypted and it can be made current
+        /// with ``setCurrentKeyName(_:)``.
+        ///
+        /// - Throws: `CassandraClient.Error.encryptionConfigError` if the key name is invalid or the key is not
+        ///   32 bytes.
         public func addKey(name: String, secret: Data) throws {
             try Self.validateKey(name: name, secret: secret)
             self.state.withLock { $0.keysHolder.addKey(name: name, secret: secret) }
@@ -685,11 +709,17 @@ extension CassandraClient {
     public struct KeyColumnType: Sendable, Hashable {
         internal let rawValue: String
 
+        /// A `text`, `varchar` or `ascii` column, read as ``KeyComponent/string(_:)``.
         public static let string = KeyColumnType(rawValue: "string")
+        /// A `uuid` or `timeuuid` column, read as ``KeyComponent/uuid(_:)``.
         public static let uuid = KeyColumnType(rawValue: "uuid")
+        /// An `int` column, read as ``KeyComponent/int32(_:)``.
         public static let int32 = KeyColumnType(rawValue: "int32")
+        /// A `bigint`, `counter`, `timestamp` or `time` column, read as ``KeyComponent/int64(_:)``.
         public static let int64 = KeyColumnType(rawValue: "int64")
+        /// A column read as raw bytes, whatever its CQL type, as ``KeyComponent/data(_:)``.
         public static let data = KeyColumnType(rawValue: "data")
+        /// A `timestamp` column, read as milliseconds since 1970 into ``KeyComponent/date(_:)``.
         public static let date = KeyColumnType(rawValue: "date")
     }
 }
@@ -704,17 +734,23 @@ extension CassandraClient {
     public struct EncryptionSchema: Sendable, Hashable {
         /// A column in the table's primary key, used to build the PrimaryKey for DEK derivation.
         public struct KeyColumn: Sendable, Hashable {
+            /// Name of the column in the table.
             public let name: String
+            /// How the column value is read and encoded into the primary key.
             public let type: KeyColumnType
 
+            /// Creates a key column named `name` whose value is read as `type`.
             public init(name: String, type: KeyColumnType) {
                 self.name = name
                 self.type = type
             }
         }
 
+        /// Keyspace of the table.
         public let keyspace: String
+        /// Name of the table.
         public let table: String
+        /// Primary key columns, in the order their values are passed to ``PrimaryKey/init(from:)`` when writing.
         public let keyColumns: [KeyColumn]
         /// Names of all encrypted regular columns in the table.
         ///
@@ -724,6 +760,10 @@ extension CassandraClient {
         /// can pass an empty set.
         public let encryptedColumns: Set<String>
 
+        /// Creates a schema for `keyspace.table`.
+        ///
+        /// - Throws: `CassandraClient.Error.encryptionConfigError` if a key column is also listed in
+        ///   `encryptedColumns`.
         public init(
             keyspace: String,
             table: String,

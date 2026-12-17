@@ -18,7 +18,7 @@ import XCTest
 
 @testable import CassandraClient
 
-/// Integration tests for the paginated decoding query — the `query(_:parameters:pageSize:options:logger:)`
+/// Integration tests for the paginated decoding query — the `query(_:parameters:pageSize:options:)`
 /// overload returning a sequence of decoded `T`. Paged results need multi-page data, so these require a
 /// live cluster:
 ///
@@ -127,7 +127,7 @@ final class PaginatedDecodingIntegrationTests: XCTestCase {
         let table = try await self.makeTable(rows: count)
 
         let client = self.cassandraClient
-        let paged: AsyncThrowingMapSequence<CassandraClient.PaginatedRows, Item> =
+        let paged: some AsyncSequence<Item, any Error> =
             try await client.query(Self.selectAll(table), pageSize: Self.pageSize)
         var decoded: [Item] = []
         for try await item in paged {
@@ -189,7 +189,7 @@ final class PaginatedDecodingIntegrationTests: XCTestCase {
         let table = try await self.makeTable(rows: count, nullPayloadAt: failingIndex)
 
         let client = self.cassandraClient
-        let paged: AsyncThrowingMapSequence<CassandraClient.PaginatedRows, Item> =
+        let paged: some AsyncSequence<Item, any Error> =
             try await client.query(Self.selectAll(table), pageSize: Self.pageSize)
         var decoded: [Item] = []
         do {
@@ -215,7 +215,7 @@ final class PaginatedDecodingIntegrationTests: XCTestCase {
         let table = try await self.makeTable(rows: 25, nullPayloadAt: 0)
 
         let client = self.cassandraClient
-        let paged: AsyncThrowingMapSequence<CassandraClient.PaginatedRows, Item> =
+        let paged: some AsyncSequence<Item, any Error> =
             try await client.query(Self.selectAll(table), pageSize: Self.pageSize)
         var decoded: [Item] = []
         do {
@@ -234,7 +234,7 @@ final class PaginatedDecodingIntegrationTests: XCTestCase {
         let table = try await self.makeTable(rows: 0)
 
         let client = self.cassandraClient
-        let paged: AsyncThrowingMapSequence<CassandraClient.PaginatedRows, Item> =
+        let paged: some AsyncSequence<Item, any Error> =
             try await client.query(Self.selectAll(table), pageSize: Self.pageSize)
         var decoded: [Item] = []
         for try await item in paged {
@@ -249,7 +249,7 @@ final class PaginatedDecodingIntegrationTests: XCTestCase {
         let table = try await self.makeTable(rows: count)
 
         let client = self.cassandraClient
-        let paged: AsyncThrowingMapSequence<CassandraClient.PaginatedRows, Item> =
+        let paged: some AsyncSequence<Item, any Error> =
             try await client.query(Self.selectAll(table), pageSize: Self.pageSize)
         var decoded: [Item] = []
         for try await item in paged {
@@ -265,7 +265,7 @@ final class PaginatedDecodingIntegrationTests: XCTestCase {
         let table = try await self.makeTable(rows: count)
 
         let client = self.cassandraClient
-        let paged: AsyncThrowingMapSequence<CassandraClient.PaginatedRows, Item> =
+        let paged: some AsyncSequence<Item, any Error> =
             try await client.query(Self.selectAll(table), pageSize: Self.pageSize)
         var decoded: [Item] = []
         for try await item in paged {
@@ -282,7 +282,7 @@ final class PaginatedDecodingIntegrationTests: XCTestCase {
         let consumed = 12  // stops inside the second page
 
         let client = self.cassandraClient
-        let paged: AsyncThrowingMapSequence<CassandraClient.PaginatedRows, Item> =
+        let paged: some AsyncSequence<Item, any Error> =
             try await client.query(Self.selectAll(table), pageSize: Self.pageSize)
         var decoded: [Item] = []
         for try await item in paged {

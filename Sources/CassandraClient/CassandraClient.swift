@@ -37,12 +37,9 @@ public final class CassandraClient: Sendable {
     }
 
     private let configuration: Configuration
-    private let defaultSession: Session
+    internal let defaultSession: Session
     private let isShutdown = ManagedAtomic<Bool>(false)
     private let isRunning = ManagedAtomic<Bool>(false)
-    /// Ends when ``triggerGracefulShutdown()`` is called, which ends ``run()``.
-    private let stopRequests: AsyncStream<Void>
-    private let stopContinuation: AsyncStream<Void>.Continuation
 
     /// Create a new instance of `CassandraClient`.
     ///
@@ -54,7 +51,6 @@ public final class CassandraClient: Sendable {
     public init(configuration: Configuration) {
         self.configuration = configuration
         self.defaultSession = Session(configuration: self.configuration)
-        (self.stopRequests, self.stopContinuation) = AsyncStream.makeStream(of: Void.self)
     }
 
     deinit {
@@ -116,12 +112,12 @@ public final class CassandraClient: Sendable {
         }
     }
 
-    /// Connect, run the client's background work until graceful shutdown is triggered or the calling task is
-    /// cancelled, then shut the client down.
+    /// Connect, run the client's background work until the calling task is cancelled or a `ServiceGroup` triggers
+    /// graceful shutdown, then shut the client down.
     ///
     /// Requests need `run()` to be running: they wait until it has connected. The background work is the metrics
-    /// poller, when ``Configuration/metricsEnabled`` is set. If connecting fails, `run()` shuts the client down and
-    /// throws the error.
+    /// poller, when ``Configuration/metricsPollInterval`` is positive and a swift-metrics backend has been
+    /// bootstrapped. If connecting fails, `run()` shuts the client down and throws the error.
     ///
     /// - Throws: ``CassandraClient/Error/disconnected`` if the client is already shut down, and
     ///   ``CassandraClient/Error/invalidState(_:)`` if `run()` has already been called.
@@ -153,49 +149,18 @@ public final class CassandraClient: Sendable {
             group.addTask {
                 await session.runMetricsPoller()
             }
-            await self.waitForStopRequest()
+            // Returns on graceful shutdown; throws `CancellationError` on cancellation.
+            _ = try? await gracefulShutdown()
             group.cancelAll()
             try await group.waitForAll()
         }
         try await self.shutdownAsync()
     }
 
-    /// Returns when a graceful shutdown is triggered, through a `ServiceGroup` or ``triggerGracefulShutdown()``, or
-    /// when the calling task is cancelled.
-    private func waitForStopRequest() async {
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask {
-                // Throws only `CancellationError`, which ends the wait the same way.
-                _ = try? await gracefulShutdown()
-            }
-            group.addTask {
-                for await _ in self.stopRequests {}
-            }
-            await group.next()
-            group.cancelAll()
-        }
-    }
-
-    /// Ask the client to stop. ``run()`` shuts the client down and returns.
-    ///
-    /// Returns immediately, before the client has shut down: wait for ``run()`` or
-    /// ``withClient(configuration:_:)`` to return to know it has. Calling it again has no further effect.
-    /// Calling it before ``run()`` starts is remembered: ``run()`` then connects, shuts the client down and
-    /// returns. Cancelling the task that runs ``run()`` or ``withClient(configuration:_:)`` stops the client the
-    /// same way.
-    public func triggerGracefulShutdown() {
-        self.stopContinuation.finish()
-    }
-
     /// Close the client's connection. Called once, when ``run()`` ends.
     private func shutdownAsync() async throws {
         self.isShutdown.store(true, ordering: .relaxed)
         try await self.defaultSession.shutdownAsync()
-    }
-
-    /// Get the driver's metrics snapshot.
-    public func getMetrics() -> CassandraMetrics {
-        self.defaultSession.getMetrics()
     }
 }
 
@@ -211,11 +176,10 @@ extension CassandraClient {
     ///
     /// - Parameters:
     ///   - statement: The ``Statement`` to execute.
-    ///   - logger: The `Logger` to use. Defaults to the task-local `Logger.current`.
     ///
     /// - Returns: The resulting ``Rows``.
-    public func execute(statement: Statement, logger: Logger = Logger.current) async throws -> Rows {
-        try await self.defaultSession.execute(statement: statement, logger: logger)
+    public func execute(statement: Statement) async throws -> Rows {
+        try await self.defaultSession.execute(statement: statement, logger: Logger.current)
     }
 
     /// Execute a ``Statement``.
@@ -226,15 +190,13 @@ extension CassandraClient {
     ///   - statement: The ``Statement`` to execute.
     ///   - pageSize: The maximum number of rows returned per page. Must be positive; a
     ///     non-positive size fails the call with ``CassandraClient/Error/badParams(_:)``.
-    ///   - logger: The `Logger` to use. Defaults to the task-local `Logger.current`.
     ///
     /// - Returns: The ``PaginatedRows``.
     public func execute(
         statement: sending Statement,
-        pageSize: Int32,
-        logger: Logger = Logger.current
+        pageSize: Int32
     ) async throws -> PaginatedRows {
-        try await self.defaultSession.execute(statement: statement, pageSize: pageSize, logger: logger)
+        try await self.defaultSession.execute(statement: statement, pageSize: pageSize, logger: Logger.current)
     }
 
     /// Prepare a CQL query for repeated execution.
@@ -245,15 +207,14 @@ extension CassandraClient {
     /// - Parameters:
     ///   - query: The CQL query string with `?` placeholders.
     ///   - encryptionTable: The table name for encryption context resolution. If provided, PK column names are looked up at prepare time.
-    ///   - logger: The `Logger` to use. Defaults to the task-local `Logger.current`.
+    ///     `nil` looks up nothing here; executions then use ``Statement/Options/encryptionTable``, if set.
     ///
     /// - Returns: A ``PreparedStatement``.
     public func prepare(
         _ query: String,
-        encryptionTable: String? = nil,
-        logger: Logger = Logger.current
+        encryptionTable: String? = nil
     ) async throws -> PreparedStatement {
-        try await self.defaultSession.prepare(query, encryptionTable: encryptionTable, logger: logger)
+        try await self.defaultSession.prepare(query, encryptionTable: encryptionTable, logger: Logger.current)
     }
 
     /// Execute a ``PreparedStatement`` with bound parameters.
@@ -262,20 +223,18 @@ extension CassandraClient {
     ///   - prepared: The ``PreparedStatement`` to execute.
     ///   - parameters: The values to bind to the statement's `?` placeholders.
     ///   - options: Statement options (consistency, timeout, encryption context).
-    ///   - logger: The `Logger` to use. Defaults to the task-local `Logger.current`.
     ///
     /// - Returns: The resulting ``Rows``.
     public func execute(
         prepared: PreparedStatement,
         parameters: [Statement.Value] = [],
-        options: Statement.Options = .init(),
-        logger: Logger = Logger.current
+        options: Statement.Options = .init()
     ) async throws -> Rows {
         try await self.defaultSession.execute(
             prepared: prepared,
             parameters: parameters,
             options: options,
-            logger: logger
+            logger: Logger.current
         )
     }
 
@@ -285,20 +244,18 @@ extension CassandraClient {
     ///   - prepared: The ``PreparedStatement`` to execute.
     ///   - parameters: The values to bind to the statement's `?` placeholders.
     ///   - options: Statement options (consistency, timeout, encryption context).
-    ///   - logger: The `Logger` to use. Defaults to the task-local `Logger.current`.
     ///
     /// - Returns: The decoded rows.
     public func execute<T: Decodable>(
         prepared: PreparedStatement,
         parameters: [Statement.Value] = [],
-        options: Statement.Options = .init(),
-        logger: Logger = Logger.current
+        options: Statement.Options = .init()
     ) async throws -> [T] {
         try await self.defaultSession.execute(
             prepared: prepared,
             parameters: parameters,
             options: options,
-            logger: logger
+            logger: Logger.current
         )
     }
 
@@ -312,7 +269,6 @@ extension CassandraClient {
     ///   - prepared: The ``PreparedStatement`` to execute.
     ///   - parameters: The values to bind to the statement's `?` placeholders.
     ///   - options: Statement options (consistency, timeout, encryption context).
-    ///   - logger: The `Logger` to use. Defaults to the task-local `Logger.current`.
     ///   - model: The type to decode each row into.
     ///
     /// - Returns: The decoded rows.
@@ -320,14 +276,13 @@ extension CassandraClient {
         prepared: PreparedStatement,
         parameters: [Statement.Value] = [],
         options: Statement.Options = .init(),
-        logger: Logger = Logger.current,
         withModelType model: T.Type
     ) async throws -> [T] {
         try await self.defaultSession.execute(
             prepared: prepared,
             parameters: parameters,
             options: options,
-            logger: logger
+            logger: Logger.current
         )
     }
 
@@ -335,14 +290,12 @@ extension CassandraClient {
     ///
     /// - Parameters:
     ///   - configuration: Options to apply to the batch.
-    ///   - logger: The `Logger` to use. Defaults to the task-local `Logger.current`.
     ///   - build: Closure that adds statements to the batch.
     public func batch(
         configuration: Batch.Configuration = .init(),
-        logger: Logger = Logger.current,
         _ build: (inout Batch) async throws -> Void
     ) async throws {
-        try await self.defaultSession.batch(configuration: configuration, logger: logger, build)
+        try await self.defaultSession.batch(configuration: configuration, logger: Logger.current, build)
     }
 }
 
@@ -353,47 +306,27 @@ extension CassandraClient {
     public func execute(
         _ command: String,
         parameters: [Statement.Value] = [],
-        options: Statement.Options = .init(),
-        logger: Logger = Logger.current
+        options: Statement.Options = .init()
     ) async throws {
-        try await self.defaultSession.execute(command, parameters: parameters, options: options, logger: logger)
+        try await self.defaultSession.execute(command, parameters: parameters, options: options, logger: Logger.current)
     }
 
-    @available(*, unavailable, renamed: "execute(_:parameters:options:logger:)")
+    @available(*, unavailable, renamed: "execute(_:parameters:options:)")
     public func run(
         _ command: String,
         parameters: [Statement.Value] = [],
-        options: Statement.Options = .init(),
-        logger: Logger = Logger.current
+        options: Statement.Options = .init()
     ) async throws {
         fatalError("unavailable")
-    }
-
-    /// Query small data-sets that fit into memory. Only use this when it's safe to buffer the entire data-set into memory.
-    public func query<T>(
-        _ query: String,
-        parameters: [Statement.Value] = [],
-        options: Statement.Options = .init(),
-        logger: Logger = Logger.current,
-        transform: @escaping (Row) -> T?
-    ) async throws -> [T] {
-        try await self.defaultSession.query(
-            query,
-            parameters: parameters,
-            options: options,
-            logger: logger,
-            transform: transform
-        )
     }
 
     /// Query small data-sets that fit into memory. Only use this when it's safe to buffer the entire data-set into memory.
     public func query<T: Decodable>(
         _ query: String,
         parameters: [Statement.Value] = [],
-        options: Statement.Options = .init(),
-        logger: Logger = Logger.current
+        options: Statement.Options = .init()
     ) async throws -> [T] {
-        try await self.defaultSession.query(query, parameters: parameters, options: options, logger: logger)
+        try await self.defaultSession.query(query, parameters: parameters, options: options, logger: Logger.current)
     }
 
     /// Query small data-sets that fit into memory, decoding each row into `model`.
@@ -405,24 +338,22 @@ extension CassandraClient {
         _ query: String,
         parameters: [Statement.Value] = [],
         options: Statement.Options = .init(),
-        logger: Logger = Logger.current,
         withModelType model: T.Type
     ) async throws -> [T] {
-        try await self.defaultSession.query(query, parameters: parameters, options: options, logger: logger)
+        try await self.defaultSession.query(query, parameters: parameters, options: options, logger: Logger.current)
     }
 
     /// Query large data-sets where using an interator helps control memory usage.
     ///
     /// - Important:
     ///   - Advancing the iterator invalidates values retrieved by the previous iteration.
-    ///   - Attempting to wrap the ``Rows`` sequence in a list will not work, use the transformer variant instead.
+    ///   - Attempting to wrap the ``Rows`` sequence in a list will not work; map each row to a value instead, for example with `rows.compactMap { row in ... }`.
     public func query(
         _ query: String,
         parameters: [Statement.Value] = [],
-        options: Statement.Options = .init(),
-        logger: Logger = Logger.current
+        options: Statement.Options = .init()
     ) async throws -> Rows {
-        try await self.defaultSession.query(query, parameters: parameters, options: options, logger: logger)
+        try await self.defaultSession.query(query, parameters: parameters, options: options, logger: Logger.current)
     }
 
     /// Query large data-sets where the number of rows fetched at a time is limited by `pageSize`.
@@ -432,15 +363,14 @@ extension CassandraClient {
         _ query: String,
         parameters: sending [Statement.Value] = [],
         pageSize: Int32,
-        options: Statement.Options = .init(),
-        logger: Logger = Logger.current
+        options: Statement.Options = .init()
     ) async throws -> PaginatedRows {
         try await self.defaultSession.query(
             query,
             parameters: parameters,
             pageSize: pageSize,
             options: options,
-            logger: logger
+            logger: Logger.current
         )
     }
 
@@ -450,21 +380,21 @@ extension CassandraClient {
     ///
     /// A non-positive `pageSize` fails the call with ``CassandraClient/Error/badParams(_:)``.
     ///
-    /// - Note: Unlike the raw ``query(_:parameters:pageSize:options:logger:)`` sequence, decoded values
+    /// - Note: Unlike the raw ``query(_:parameters:pageSize:options:)`` sequence, decoded values
     ///   are independent Swift values and remain valid after the sequence is advanced.
     public func query<T: Decodable & Sendable>(
         _ query: String,
         parameters: sending [Statement.Value] = [],
         pageSize: Int32,
-        options: Statement.Options = .init(),
-        logger: Logger = Logger.current
-    ) async throws -> AsyncThrowingMapSequence<PaginatedRows, T> {
+        options: Statement.Options = .init()
+    ) async throws -> some AsyncSequence<T, any Swift.Error> {
         try await self.defaultSession.query(
             query,
             parameters: parameters,
             pageSize: pageSize,
             options: options,
-            logger: logger
+            logger: Logger.current,
+            withModelType: T.self
         )
     }
 
@@ -481,15 +411,15 @@ extension CassandraClient {
         parameters: sending [Statement.Value] = [],
         pageSize: Int32,
         options: Statement.Options = .init(),
-        logger: Logger = Logger.current,
         withModelType model: T.Type
-    ) async throws -> AsyncThrowingMapSequence<PaginatedRows, T> {
+    ) async throws -> some AsyncSequence<T, any Swift.Error> {
         try await self.defaultSession.query(
             query,
             parameters: parameters,
             pageSize: pageSize,
             options: options,
-            logger: logger
+            logger: Logger.current,
+            withModelType: model
         )
     }
 }

@@ -66,6 +66,20 @@ struct ConfigurationRedactionTests {
     }
 
     @Test
+    func valuesPrintByName() {
+        let configuration = CassandraClient.Configuration(
+            contactPoints: ["localhost"],
+            port: 9042,
+            protocolVersion: .v4
+        )
+        var dumped = ""
+        dump(configuration, to: &dumped)
+        #expect(String(describing: configuration).contains("protocolVersion: v4"))
+        #expect(dumped.contains("protocolVersion: v4"))
+        #expect(CassandraClient.Configuration.SpeculativeExecutionPolicy.disabled.description == "disabled")
+    }
+
+    @Test
     func tlsRedactsSecrets() throws {
         let identity = try TLSTestIdentity()
         let tls = try #require(try self.makeConfiguration(identity: identity).transportSecurity.tls)

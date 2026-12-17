@@ -21,6 +21,10 @@ extension CassandraClient {
         private let _parameterCount: Int
 
         /// The table name for encryption context resolution.
+        ///
+        /// `nil` when the statement was prepared without one. Executions then use
+        /// ``CassandraClient/Statement/Options/encryptionTable``, and run no encryption binding validation or
+        /// context inference if that is `nil` too.
         public let encryptionTable: String?
 
         /// PK column names (partition + clustering keys), looked up once at prepare time to avoid repeated schema metadata queries.

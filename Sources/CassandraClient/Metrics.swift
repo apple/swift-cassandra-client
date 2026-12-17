@@ -14,58 +14,58 @@
 
 internal import CDataStaxDriver
 
-/// ``CassandraClient`` metrics.
-public struct CassandraMetrics: Sendable, Hashable, Codable {
+/// A session's driver metrics snapshot, read by the metrics poller.
+internal struct CassandraMetrics: Sendable {
     // MARK: - Requests
 
     /// Minimum in microseconds
-    public let requestsMin: UInt
+    let requestsMin: UInt
     /// Maximum in microseconds
-    public let requestsMax: UInt
+    let requestsMax: UInt
     /// Mean in microseconds
-    public let requestsMean: UInt
+    let requestsMean: UInt
     /// Standard deviation in microseconds
-    public let requestsStdDev: UInt
+    let requestsStdDev: UInt
     /// Median in microseconds
-    public let requestsMedian: UInt
+    let requestsMedian: UInt
     /// 75th percentile in microseconds
-    public let requestsPercentile75th: UInt
+    let requestsPercentile75th: UInt
     /// 95th percentile in microseconds
-    public let requestsPercentile95th: UInt
+    let requestsPercentile95th: UInt
     /// 98th percentile in microseconds
-    public let requestsPercentile98th: UInt
+    let requestsPercentile98th: UInt
     /// 99the percentile in microseconds
-    public let requestsPercentile99th: UInt
+    let requestsPercentile99th: UInt
     /// 99.9th percentile in microseconds
-    public let requestsPercentile999th: UInt
+    let requestsPercentile999th: UInt
     ///  Mean rate in requests per second
-    public let requestsMeanRate: Double
+    let requestsMeanRate: Double
     /// 1 minute rate in requests per second
-    public let requestsOneMinuteRate: Double
+    let requestsOneMinuteRate: Double
     ///  5 minute rate in requests per second
-    public let requestsFiveMinuteRate: Double
+    let requestsFiveMinuteRate: Double
     /// 15 minute rate in requests per second
-    public let requestsFifteenMinuteRate: Double
+    let requestsFifteenMinuteRate: Double
 
     // MARK: - Stats
 
     /// The total number of connections
-    public let statsTotalConnections: UInt
+    let statsTotalConnections: UInt
     /// The number of connections available to take requests
-    public let statsAvailableConnections: UInt
+    let statsAvailableConnections: UInt
     /// Occurrences when requests exceeded a pool's water mark
-    public let statsExceededPendingRequestsWaterMark: UInt
+    let statsExceededPendingRequestsWaterMark: UInt
     /// Occurrences when number of bytes exceeded a connection's water mark
-    public let statsExceededWriteBytesWaterMark: UInt
+    let statsExceededWriteBytesWaterMark: UInt
 
     // MARK: - Errors
 
     /// Occurrences of a connection timeout
-    public let errorsConnectionTimeouts: UInt
+    let errorsConnectionTimeouts: UInt
     /// Occurrences of requests that timed out waiting for a connection
-    public let errorsPendingRequestTimeouts: UInt
+    let errorsPendingRequestTimeouts: UInt
     /// Occurrences of requests that timed out waiting for a request to finish
-    public let errorsRequestTimeouts: UInt
+    let errorsRequestTimeouts: UInt
 
     init(metrics: CDataStaxDriver.CassMetrics) {
         self.requestsMin = UInt(metrics.requests.min)

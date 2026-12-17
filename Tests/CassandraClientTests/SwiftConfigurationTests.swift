@@ -26,8 +26,7 @@ struct SwiftConfigurationTests {
         _ values: [AbsoluteConfigKey: ConfigValue]
     ) throws -> CassandraClient.Configuration {
         try CassandraClient.Configuration(
-            configReader: ConfigReader(provider: InMemoryProvider(values: values)),
-            logger: .init(label: "test")
+            configReader: ConfigReader(provider: InMemoryProvider(values: values))
         )
     }
 
@@ -51,10 +50,11 @@ struct SwiftConfigurationTests {
         ]
         all.merge(values) { _, new in new }
         let (logger, capture) = makeCapturingLogger()
-        let configuration = try CassandraClient.Configuration(
-            configReader: ConfigReader(provider: InMemoryProvider(values: all)),
-            logger: logger
-        )
+        let configuration = try withLogger(logger) { _ in
+            try CassandraClient.Configuration(
+                configReader: ConfigReader(provider: InMemoryProvider(values: all))
+            )
+        }
         return (configuration, capture)
     }
 
@@ -78,8 +78,7 @@ struct SwiftConfigurationTests {
     ) throws -> CassandraClient.Configuration {
         try CassandraClient.Configuration(
             configReader: ConfigReader(provider: InMemoryProvider(values: values)),
-            contactPointsProvider: contactPointsProvider,
-            logger: .init(label: "test")
+            contactPointsProvider: contactPointsProvider
         )
     }
 
@@ -92,11 +91,12 @@ struct SwiftConfigurationTests {
             ) -> Void
     ) throws -> (CassandraClient.Configuration, TestLogCapture) {
         let (logger, capture) = makeCapturingLogger()
-        let configuration = try CassandraClient.Configuration(
-            configReader: ConfigReader(provider: InMemoryProvider(values: values)),
-            contactPointsProvider: contactPointsProvider,
-            logger: logger
-        )
+        let configuration = try withLogger(logger) { _ in
+            try CassandraClient.Configuration(
+                configReader: ConfigReader(provider: InMemoryProvider(values: values)),
+                contactPointsProvider: contactPointsProvider
+            )
+        }
         return (configuration, capture)
     }
 
@@ -144,12 +144,12 @@ struct SwiftConfigurationTests {
             "hostnameResolution": true,
             "randomizedContactPoints": false,
             "isNoCompactEnabled": true,
+            "prepareOnAllHosts": false,
+            "prepareOnUpOrAddHost": false,
 
             "consistency": "localQuorum",
             "serialConsistency": "localSerial",
-            "prepareStrategy": "allHosts",
 
-            "metricsEnabled": true,
             "metricsPollIntervalMillis": 5000,
             "metricsSessionName": "primary",
 
@@ -197,12 +197,12 @@ struct SwiftConfigurationTests {
         #expect(config.hostnameResolution)
         #expect(!config.randomizedContactPoints)
         #expect(config.isNoCompactEnabled)
+        #expect(!config.prepareOnAllHosts)
+        #expect(!config.prepareOnUpOrAddHost)
 
         #expect(config.consistency == .localQuorum)
         #expect(config.serialConsistency == .localSerial)
-        #expect(config.prepareStrategy == .allHosts)
 
-        #expect(config.metricsEnabled)
         #expect(config.metricsPollInterval == .milliseconds(5000))
         #expect(config.metricsSessionName == "primary")
 
@@ -248,12 +248,12 @@ struct SwiftConfigurationTests {
         #expect(!config.hostnameResolution)
         #expect(config.randomizedContactPoints)
         #expect(!config.isNoCompactEnabled)
+        #expect(config.prepareOnAllHosts)
+        #expect(config.prepareOnUpOrAddHost)
 
         #expect(config.consistency == nil)
         #expect(config.serialConsistency == nil)
-        #expect(config.prepareStrategy == nil)
 
-        #expect(!config.metricsEnabled)
         #expect(config.metricsPollInterval == .seconds(10))
         #expect(config.metricsSessionName == nil)
 
@@ -270,8 +270,7 @@ struct SwiftConfigurationTests {
             initialValues: ["contactPoints": .init(.stringArray(["seed-one"]), isSecret: false)]
         )
         let config = try CassandraClient.Configuration(
-            configReader: ConfigReader(provider: provider),
-            logger: .init(label: "test")
+            configReader: ConfigReader(provider: provider)
         )
         #expect(try self.contactPoints(of: config) == ["seed-one"])
 
@@ -288,8 +287,7 @@ struct SwiftConfigurationTests {
             initialValues: ["contactPoints": .init(.stringArray(["seed-one"]), isSecret: false)]
         )
         let config = try CassandraClient.Configuration(
-            configReader: ConfigReader(provider: provider),
-            logger: .init(label: "test")
+            configReader: ConfigReader(provider: provider)
         )
         #expect(try self.contactPoints(of: config) == ["seed-one"])
 
@@ -329,6 +327,12 @@ struct SwiftConfigurationTests {
         )
         #expect(try self.contactPoints(of: config) == ["discovered-one", "discovered-two"])
         #expect(logs.all.filter { $0.level >= .warning }.isEmpty)
+    }
+
+    @Test
+    func contactPointsListIsDeliveredByTheProvider() throws {
+        let config = CassandraClient.Configuration(contactPoints: ["one", "two"], port: 9042, protocolVersion: .v4)
+        #expect(try self.contactPoints(of: config) == ["one", "two"])
     }
 
     @Test
@@ -450,6 +454,10 @@ struct SwiftConfigurationTests {
             ("ssl.privateKeyPassword", .init(.string("key-password"), isSecret: true), "tls.privateKey"),
             ("ssl.verifyFlag", .init(.string("peerCert"), isSecret: false), "tls.certificateVerification"),
             ("ssl.cert", .init(.string("client-cert"), isSecret: false), "tls.certificate"),
+            ("prepareStrategy", .init(.string("allHosts"), isSecret: false), "prepareOnAllHosts"),
+            ("prepareStrategy", .init(.string("upOrAddHost"), isSecret: false), "prepareOnUpOrAddHost"),
+            ("metricsEnabled", .init(.bool(true), isSecret: false), "metricsPollIntervalMillis"),
+            ("metricsEnabled", .init(.bool(false), isSecret: false), "metricsPollIntervalMillis"),
         ] as [(AbsoluteConfigKey, ConfigValue, String)]
     )
     func replacedKeyThrows(key: AbsoluteConfigKey, value: ConfigValue, replacement: String) throws {
@@ -462,6 +470,71 @@ struct SwiftConfigurationTests {
         // The message names keys, never their values.
         #expect(!message.contains("client-key"))
         #expect(!message.contains("key-password"))
+    }
+
+    /// A replaced key throws even when its replacement is set alongside it.
+    @Test(
+        arguments: [
+            (
+                "metricsEnabled", .init(.bool(true), isSecret: false), "metricsPollIntervalMillis",
+                .init(.int(1000), isSecret: false)
+            ),
+            (
+                "prepareStrategy", .init(.string("allHosts"), isSecret: false), "prepareOnAllHosts",
+                .init(.bool(true), isSecret: false)
+            ),
+        ] as [(AbsoluteConfigKey, ConfigValue, AbsoluteConfigKey, ConfigValue)]
+    )
+    func replacedKeyThrowsAlongsideReplacement(
+        key: AbsoluteConfigKey,
+        value: ConfigValue,
+        replacement: AbsoluteConfigKey,
+        replacementValue: ConfigValue
+    ) throws {
+        let error = #expect(throws: CassandraClient.ConfigurationError.self) {
+            try self.makeConfiguration(adding: [key: value, replacement: replacementValue])
+        }
+        #expect(try #require(error).message.contains("'\(key)'"))
+    }
+
+    // MARK: - Metrics poll interval
+
+    /// `0` is read as `.zero`, which turns the poller off.
+    @Test
+    func metricsPollIntervalZeroIsRead() throws {
+        let configuration = try self.makeConfiguration(adding: ["metricsPollIntervalMillis": 0])
+        #expect(configuration.metricsPollInterval == .zero)
+    }
+
+    @Test(arguments: [-1, Int(UInt32.max) + 1])
+    func metricsPollIntervalOutOfRangeThrows(millis: Int) throws {
+        let error = #expect(throws: CassandraClient.ConfigurationError.self) {
+            try self.makeConfiguration(adding: ["metricsPollIntervalMillis": .init(.int(millis), isSecret: false)])
+        }
+        #expect(try #require(error).message.contains("'metricsPollIntervalMillis'"))
+    }
+
+    @Test
+    func metricsPollIntervalUInt32MaxIsRead() throws {
+        let configuration = try self.makeConfiguration(
+            adding: ["metricsPollIntervalMillis": .init(.int(Int(UInt32.max)), isSecret: false)]
+        )
+        #expect(configuration.metricsPollInterval == .milliseconds(UInt32.max))
+    }
+
+    // MARK: - Mismatched types
+
+    /// A value of the wrong type is ignored and the default applies.
+    @Test
+    func stringForIntKeyIsIgnored() throws {
+        let configuration = try self.makeConfiguration(adding: ["metricsPollIntervalMillis": "1000"])
+        #expect(configuration.metricsPollInterval == .seconds(10))
+    }
+
+    @Test
+    func stringForBoolKeyIsIgnored() throws {
+        let configuration = try self.makeConfiguration(adding: ["prepareOnAllHosts": "maybe"])
+        #expect(configuration.prepareOnAllHosts)
     }
 
     // MARK: - Credentials
@@ -479,7 +552,6 @@ struct SwiftConfigurationTests {
         arguments: [
             "consistency",
             "serialConsistency",
-            "prepareStrategy",
             "tls.certificateVerification",
         ] as [AbsoluteConfigKey]
     )

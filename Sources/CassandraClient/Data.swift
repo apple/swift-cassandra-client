@@ -62,14 +62,17 @@ extension CassandraClient {
             cass_result_free(self.rawPointer)
         }
 
+        /// The first row of the result, or `nil` if the result has no rows.
         public var first: Row? {
             self.makeIterator().next()
         }
 
+        /// The number of rows in the result.
         public var count: Int {
             cass_result_row_count(self.rawPointer)
         }
 
+        /// The number of columns in the result.
         public var columnsCount: Int {
             cass_result_column_count(self.rawPointer)
         }
@@ -104,6 +107,7 @@ extension CassandraClient {
             try (0..<self.columnsCount).map { try columnName(at: $0) }
         }
 
+        /// Returns an iterator over the rows of the result.
         public func makeIterator() -> Iterator {
             Iterator(rows: self)
         }
@@ -138,6 +142,9 @@ extension CassandraClient {
             return tokenBytes
         }
 
+        /// An iterator over the rows of a ``CassandraClient/Rows`` result.
+        ///
+        /// The iterator keeps its result alive, and each ``CassandraClient/Row`` it returns keeps the iterator alive.
         public final class Iterator: IteratorProtocol {
             public typealias Element = Row
 
@@ -155,6 +162,7 @@ extension CassandraClient {
                 cass_iterator_free(self.rawPointer)
             }
 
+            /// Advances to the next row and returns it, or returns `nil` if no rows remain.
             public func next() -> Row? {
                 guard cass_iterator_next(self.rawPointer) == cass_true else {
                     return nil
@@ -226,6 +234,7 @@ extension CassandraClient {
             self.iterator = iterator
         }
 
+        /// Whether the column value is null.
         public func isNull() -> Bool {
             cass_value_is_null(self.rawPointer) == cass_true
         }
@@ -295,7 +304,7 @@ private func isTextValueType(cassValue: OpaquePointer) -> Bool {
 // MARK: - Int8
 
 extension CassandraClient.Column {
-    /// Get column value as `Int8`.
+    /// Get column value as `Int8`, or `nil` if the value is null or its CQL type is not `tinyint`.
     public var int8: Int8? {
         var value: Int8 = 0
         let error = cass_value_get_int8(self.rawPointer, &value)
@@ -304,12 +313,14 @@ extension CassandraClient.Column {
 }
 
 extension CassandraClient.Row {
-    /// Get column value as `Int8`.
+    /// Get column value as `Int8`, or `nil` if the row has no column with this name
+    /// or ``CassandraClient/Column/int8`` is `nil`.
     public func column(_ name: String) -> Int8? {
         self.column(name)?.int8
     }
 
-    /// Get column value as `Int8`.
+    /// Get column value as `Int8`, or `nil` if the row has no column at this index
+    /// or ``CassandraClient/Column/int8`` is `nil`.
     public func column(_ index: Int) -> Int8? {
         self.column(index)?.int8
     }
@@ -318,7 +329,7 @@ extension CassandraClient.Row {
 // MARK: - Int16
 
 extension CassandraClient.Column {
-    /// Get column value as `Int16`.
+    /// Get column value as `Int16`, or `nil` if the value is null or its CQL type is not `smallint`.
     public var int16: Int16? {
         var value: Int16 = 0
         let error = cass_value_get_int16(self.rawPointer, &value)
@@ -327,12 +338,14 @@ extension CassandraClient.Column {
 }
 
 extension CassandraClient.Row {
-    /// Get column value as `Int16`.
+    /// Get column value as `Int16`, or `nil` if the row has no column with this name
+    /// or ``CassandraClient/Column/int16`` is `nil`.
     public func column(_ name: String) -> Int16? {
         self.column(name)?.int16
     }
 
-    /// Get column value as `Int16`.
+    /// Get column value as `Int16`, or `nil` if the row has no column at this index
+    /// or ``CassandraClient/Column/int16`` is `nil`.
     public func column(_ index: Int) -> Int16? {
         self.column(index)?.int16
     }
@@ -341,7 +354,7 @@ extension CassandraClient.Row {
 // MARK: - Int32
 
 extension CassandraClient.Column {
-    /// Get column value as `Int32`.
+    /// Get column value as `Int32`, or `nil` if the value is null or its CQL type is not `int`.
     public var int32: Int32? {
         var value: Int32 = 0
         let error = cass_value_get_int32(self.rawPointer, &value)
@@ -350,12 +363,14 @@ extension CassandraClient.Column {
 }
 
 extension CassandraClient.Row {
-    /// Get column value as `Int32`.
+    /// Get column value as `Int32`, or `nil` if the row has no column with this name
+    /// or ``CassandraClient/Column/int32`` is `nil`.
     public func column(_ name: String) -> Int32? {
         self.column(name)?.int32
     }
 
-    /// Get column value as `Int32`.
+    /// Get column value as `Int32`, or `nil` if the row has no column at this index
+    /// or ``CassandraClient/Column/int32`` is `nil`.
     public func column(_ index: Int) -> Int32? {
         self.column(index)?.int32
     }
@@ -364,7 +379,7 @@ extension CassandraClient.Row {
 // MARK: - UInt32
 
 extension CassandraClient.Column {
-    /// Get column value as `UInt32`.
+    /// Get column value as `UInt32`, or `nil` if the value is null or its CQL type is not `date`.
     public var uint32: UInt32? {
         var value: UInt32 = 0
         let error = cass_value_get_uint32(self.rawPointer, &value)
@@ -373,12 +388,14 @@ extension CassandraClient.Column {
 }
 
 extension CassandraClient.Row {
-    /// Get column value as `UInt32`.
+    /// Get column value as `UInt32`, or `nil` if the row has no column with this name
+    /// or ``CassandraClient/Column/uint32`` is `nil`.
     public func column(_ name: String) -> UInt32? {
         self.column(name)?.uint32
     }
 
-    /// Get column value as `UInt32`.
+    /// Get column value as `UInt32`, or `nil` if the row has no column at this index
+    /// or ``CassandraClient/Column/uint32`` is `nil`.
     public func column(_ index: Int) -> UInt32? {
         self.column(index)?.uint32
     }
@@ -387,7 +404,8 @@ extension CassandraClient.Row {
 // MARK: - Int64
 
 extension CassandraClient.Column {
-    /// Get column value as `Int64`.
+    /// Get column value as `Int64`, or `nil` if the value is null or its CQL type is not `bigint`, `counter`,
+    /// `timestamp` or `time`.
     public var int64: Int64? {
         var value: cass_int64_t = 0
         let error = cass_value_get_int64(self.rawPointer, &value)
@@ -396,12 +414,14 @@ extension CassandraClient.Column {
 }
 
 extension CassandraClient.Row {
-    /// Get column value as `Int64`.
+    /// Get column value as `Int64`, or `nil` if the row has no column with this name
+    /// or ``CassandraClient/Column/int64`` is `nil`.
     public func column(_ name: String) -> Int64? {
         self.column(name)?.int64
     }
 
-    /// Get column value as `Int64`.
+    /// Get column value as `Int64`, or `nil` if the row has no column at this index
+    /// or ``CassandraClient/Column/int64`` is `nil`.
     public func column(_ index: Int) -> Int64? {
         self.column(index)?.int64
     }
@@ -410,7 +430,7 @@ extension CassandraClient.Row {
 // MARK: - Float32
 
 extension CassandraClient.Column {
-    /// Get column value as `Float32`.
+    /// Get column value as `Float32`, or `nil` if the value is null or its CQL type is not `float`.
     public var float32: Float32? {
         var value: Float32 = 0
         let error = cass_value_get_float(self.rawPointer, &value)
@@ -419,12 +439,14 @@ extension CassandraClient.Column {
 }
 
 extension CassandraClient.Row {
-    /// Get column value as `Float32`.
+    /// Get column value as `Float32`, or `nil` if the row has no column with this name
+    /// or ``CassandraClient/Column/float32`` is `nil`.
     public func column(_ name: String) -> Float32? {
         self.column(name)?.float32
     }
 
-    /// Get column value as `Float32`.
+    /// Get column value as `Float32`, or `nil` if the row has no column at this index
+    /// or ``CassandraClient/Column/float32`` is `nil`.
     public func column(_ index: Int) -> Float32? {
         self.column(index)?.float32
     }
@@ -433,7 +455,7 @@ extension CassandraClient.Row {
 // MARK: - Double
 
 extension CassandraClient.Column {
-    /// Get column value as `Double`.
+    /// Get column value as `Double`, or `nil` if the value is null or its CQL type is not `double`.
     public var double: Double? {
         var value: Double = 0
         let error = cass_value_get_double(self.rawPointer, &value)
@@ -442,12 +464,14 @@ extension CassandraClient.Column {
 }
 
 extension CassandraClient.Row {
-    /// Get column value as `Double`.
+    /// Get column value as `Double`, or `nil` if the row has no column with this name
+    /// or ``CassandraClient/Column/double`` is `nil`.
     public func column(_ name: String) -> Double? {
         self.column(name)?.double
     }
 
-    /// Get column value as `Double`.
+    /// Get column value as `Double`, or `nil` if the row has no column at this index
+    /// or ``CassandraClient/Column/double`` is `nil`.
     public func column(_ index: Int) -> Double? {
         self.column(index)?.double
     }
@@ -456,7 +480,7 @@ extension CassandraClient.Row {
 // MARK: - Bool
 
 extension CassandraClient.Column {
-    /// Get column value as `Bool`.
+    /// Get column value as `Bool`, or `nil` if the value is null or its CQL type is not `boolean`.
     public var bool: Bool? {
         var value = cass_bool_t(0)
         let error = cass_value_get_bool(self.rawPointer, &value)
@@ -465,12 +489,14 @@ extension CassandraClient.Column {
 }
 
 extension CassandraClient.Row {
-    /// Get column value as `Bool`.
+    /// Get column value as `Bool`, or `nil` if the row has no column with this name
+    /// or ``CassandraClient/Column/bool`` is `nil`.
     public func column(_ name: String) -> Bool? {
         self.column(name)?.bool
     }
 
-    /// Get column value as `Bool`.
+    /// Get column value as `Bool`, or `nil` if the row has no column at this index
+    /// or ``CassandraClient/Column/bool`` is `nil`.
     public func column(_ index: Int) -> Bool? {
         self.column(index)?.bool
     }
@@ -479,19 +505,22 @@ extension CassandraClient.Row {
 // MARK: - String
 
 extension CassandraClient.Column {
-    /// Get column value as `String`.
+    /// Get column value as `String`, or `nil` if the value is null, its CQL type is not `ascii`, `text` or `varchar`,
+    /// or its bytes are not valid UTF-8.
     public var string: String? {
         toString(cassValue: self.rawPointer)
     }
 }
 
 extension CassandraClient.Row {
-    /// Get column value as `String`.
+    /// Get column value as `String`, or `nil` if the row has no column with this name
+    /// or ``CassandraClient/Column/string`` is `nil`.
     public func column(_ name: String) -> String? {
         self.column(name)?.string
     }
 
-    /// Get column value as `String`.
+    /// Get column value as `String`, or `nil` if the row has no column at this index
+    /// or ``CassandraClient/Column/string`` is `nil`.
     public func column(_ index: Int) -> String? {
         self.column(index)?.string
     }
@@ -507,10 +536,12 @@ public struct TimeBasedUUID: Sendable, Codable, Hashable, Equatable, CustomStrin
         self.underlying.uuid
     }
 
+    /// The UUID as a string in the hyphenated form of `Foundation.UUID.uuidString`.
     public var uuidString: String {
         self.underlying.uuidString
     }
 
+    /// Creates a new time-based UUID from the current time.
     public init() {
         self.underlying = UUIDGenerator.instance.generateTimeBased()
     }
@@ -549,7 +580,8 @@ public struct TimeBasedUUID: Sendable, Codable, Hashable, Equatable, CustomStrin
 }
 
 extension CassandraClient.Column {
-    /// Get column value as `UUID`.
+    /// Get column value as `Foundation.UUID`, or `nil` if the value is null or its CQL type is not `uuid` or
+    /// `timeuuid`.
     public var uuid: Foundation.UUID? {
         var value = CassUuid()
         let error = cass_value_get_uuid(self.rawPointer, &value)
@@ -559,7 +591,8 @@ extension CassandraClient.Column {
         return value.uuid()
     }
 
-    /// Get column value as ``TimeBasedUUID``.
+    /// Get column value as ``TimeBasedUUID``, or `nil` if the value is null or its CQL type is not `uuid` or
+    /// `timeuuid`.
     public var timeuuid: TimeBasedUUID? {
         var value = CassUuid()
         let error = cass_value_get_uuid(self.rawPointer, &value)
@@ -571,22 +604,26 @@ extension CassandraClient.Column {
 }
 
 extension CassandraClient.Row {
-    /// Get column value as `UUID`.
+    /// Get column value as `Foundation.UUID`, or `nil` if the row has no column with this name
+    /// or ``CassandraClient/Column/uuid`` is `nil`.
     public func column(_ name: String) -> Foundation.UUID? {
         self.column(name)?.uuid
     }
 
-    /// Get column value as `UUID`.
+    /// Get column value as `Foundation.UUID`, or `nil` if the row has no column at this index
+    /// or ``CassandraClient/Column/uuid`` is `nil`.
     public func column(_ index: Int) -> Foundation.UUID? {
         self.column(index)?.uuid
     }
 
-    /// Get column value as ``TimeBasedUUID``.
+    /// Get column value as ``TimeBasedUUID``, or `nil` if the row has no column with this name
+    /// or ``CassandraClient/Column/timeuuid`` is `nil`.
     public func column(_ name: String) -> TimeBasedUUID? {
         self.column(name)?.timeuuid
     }
 
-    /// Get column value as ``TimeBasedUUID``.
+    /// Get column value as ``TimeBasedUUID``, or `nil` if the row has no column at this index
+    /// or ``CassandraClient/Column/timeuuid`` is `nil`.
     public func column(_ index: Int) -> TimeBasedUUID? {
         self.column(index)?.timeuuid
     }
@@ -643,7 +680,7 @@ extension CassUuid {
 // MARK: - Date
 
 extension CassandraClient.Column {
-    /// Get column date value as `UInt32`.
+    /// Get column value as `UInt32`, or `nil` if the value is null or its CQL type is not `date`.
     public var date: UInt32? {
         var value: UInt32 = 0
         let error = cass_value_get_uint32(self.rawPointer, &value)
@@ -654,7 +691,8 @@ extension CassandraClient.Column {
 // MARK: - Timestamp
 
 extension CassandraClient.Column {
-    /// Get column timestamp value as `Int64`.
+    /// Get column value as `Int64`, or `nil` if the value is null or its CQL type is not `bigint`, `counter`,
+    /// `timestamp` or `time`.
     public var timestamp: Int64? {
         self.int64
     }
@@ -663,7 +701,7 @@ extension CassandraClient.Column {
 // MARK: - Bytes
 
 extension CassandraClient.Column {
-    /// Get column value as `[UInt8]`.
+    /// Get the raw bytes of the column value, whatever its CQL type, or `nil` if the value is null.
     public var bytes: [UInt8]? {
         var value: UnsafePointer<UInt8>?
         var size = 0
@@ -683,12 +721,14 @@ extension CassandraClient.Column {
 }
 
 extension CassandraClient.Row {
-    /// Get column value as `[UInt8]`.
+    /// Get column value as `[UInt8]`, or `nil` if the row has no column with this name
+    /// or ``CassandraClient/Column/bytes`` is `nil`.
     public func column(_ name: String) -> [UInt8]? {
         self.column(name)?.bytes
     }
 
-    /// Get column value as `[UInt8]`.
+    /// Get column value as `[UInt8]`, or `nil` if the row has no column at this index
+    /// or ``CassandraClient/Column/bytes`` is `nil`.
     public func column(_ index: Int) -> [UInt8]? {
         self.column(index)?.bytes
     }
@@ -697,7 +737,8 @@ extension CassandraClient.Row {
 // MARK: - Decimal
 
 extension CassandraClient.Column {
-    /// Get column value as `Foundation.Decimal`.
+    /// Get column value as `Foundation.Decimal`, or `nil` if the value is null, its CQL type is not `decimal`, or it
+    /// does not fit in `Foundation.Decimal`.
     public var decimal: Foundation.Decimal? {
         decimalValue(from: self.rawPointer)
     }
@@ -716,12 +757,14 @@ private func decimalValue(from pointer: OpaquePointer?) -> Foundation.Decimal? {
 }
 
 extension CassandraClient.Row {
-    /// Get column value as `Foundation.Decimal`.
+    /// Get column value as `Foundation.Decimal`, or `nil` if the row has no column with this name
+    /// or ``CassandraClient/Column/decimal`` is `nil`.
     public func column(_ name: String) -> Foundation.Decimal? {
         self.column(name)?.decimal
     }
 
-    /// Get column value as `Foundation.Decimal`.
+    /// Get column value as `Foundation.Decimal`, or `nil` if the row has no column at this index
+    /// or ``CassandraClient/Column/decimal`` is `nil`.
     public func column(_ index: Int) -> Foundation.Decimal? {
         self.column(index)?.decimal
     }
@@ -731,6 +774,8 @@ extension CassandraClient.Row {
 
 extension CassandraClient.Column {
     /// Get column value as buffer pointer and pass it to the given closure.
+    ///
+    /// The closure receives the raw bytes of the value, whatever its CQL type, or `nil` if the value is null.
     public func withUnsafeBuffer<R>(closure: (UnsafeBufferPointer<UInt8>?) throws -> R) rethrows -> R {
         var value: UnsafePointer<UInt8>?
         var valueSize = Int()
@@ -746,47 +791,56 @@ extension CassandraClient.Column {
 // MARK: - Arrays
 
 extension CassandraClient.Column {
-    /// Get column value as `[Int8]`.
+    /// Get column value as `[Int8]`, or `nil` if the value is null or not a collection. Elements that do not decode as
+    /// `Int8` are skipped.
     public var int8Array: [Int8]? {
         self.toArray(type: Int8.self)
     }
 
-    /// Get column value as `[Int16]`.
+    /// Get column value as `[Int16]`, or `nil` if the value is null or not a collection. Elements that do not decode as
+    /// `Int16` are skipped.
     public var int16Array: [Int16]? {
         self.toArray(type: Int16.self)
     }
 
-    /// Get column value as `[Int32]`.
+    /// Get column value as `[Int32]`, or `nil` if the value is null or not a collection. Elements that do not decode as
+    /// `Int32` are skipped.
     public var int32Array: [Int32]? {
         self.toArray(type: Int32.self)
     }
 
-    /// Get column value as `[Int64]`.
+    /// Get column value as `[Int64]`, or `nil` if the value is null or not a collection. Elements that do not decode as
+    /// `Int64` are skipped.
     public var int64Array: [Int64]? {
         self.toArray(type: Int64.self)
     }
 
-    /// Get column value as `[Float32]`.
+    /// Get column value as `[Float32]`, or `nil` if the value is null or not a collection. Elements that do not decode
+    /// as `Float32` are skipped.
     public var float32Array: [Float32]? {
         self.toArray(type: Float32.self)
     }
 
-    /// Get column value as `[Double]`.
+    /// Get column value as `[Double]`, or `nil` if the value is null or not a collection. Elements that do not decode
+    /// as `Double` are skipped.
     public var doubleArray: [Double]? {
         self.toArray(type: Double.self)
     }
 
-    /// Get column value as `[String]`.
+    /// Get column value as `[String]`, or `nil` if the value is null or not a collection. Elements that do not decode
+    /// as `String` are skipped.
     public var stringArray: [String]? {
         self.toArray(type: String.self)
     }
 
-    /// Get column value as `[UUID]`.
+    /// Get column value as `[Foundation.UUID]`, or `nil` if the value is null or not a collection. Elements that do not
+    /// decode as `Foundation.UUID` are skipped.
     public var uuidArray: [Foundation.UUID]? {
         self.toArray(type: Foundation.UUID.self)
     }
 
-    /// Get column value as `[Foundation.Decimal]`.
+    /// Get column value as `[Foundation.Decimal]`, or `nil` if the value is null or not a collection. Elements that do
+    /// not decode as `Foundation.Decimal` are skipped.
     public var decimalArray: [Foundation.Decimal]? {
         self.toArray(type: Foundation.Decimal.self)
     }
@@ -896,6 +950,8 @@ extension CassandraClient.Column {
     }
 
     /// Get a `list<udt>` / `set<udt>` column as an array of UDT ``CassandraClient/Column`` elements.
+    ///
+    /// Returns `nil` if the value is null, and an empty array if the value is not a collection.
     public var udtArray: [CassandraClient.Column]? {
         guard cass_value_is_null(self.rawPointer) == cass_false else {
             return nil
@@ -913,6 +969,9 @@ extension CassandraClient.Column {
     }
 
     /// Get a `map<K, udt>` column as a dictionary of keys to UDT ``CassandraClient/Column`` values.
+    ///
+    /// `K` must be `String`, `Int32` or `Foundation.UUID`. Returns `nil` if the value is null, not a map, or has no
+    /// entry whose key decodes as `K`. Entries whose key does not decode are skipped.
     public func udtMap<K: Hashable>(keyType _: K.Type) -> [K: CassandraClient.Column]? {
         guard cass_value_is_null(self.rawPointer) == cass_false else {
             return nil
@@ -927,17 +986,17 @@ extension CassandraClient.Column {
         return map.isEmpty ? nil : map
     }
 
-    /// Get a `map<text, udt>` column.
+    /// Get a `map<text, udt>` column, or `nil` under the conditions of ``CassandraClient/Column/udtMap(keyType:)``.
     public var stringUDTMap: [String: CassandraClient.Column]? {
         self.udtMap(keyType: String.self)
     }
 
-    /// Get a `map<int, udt>` column.
+    /// Get a `map<int, udt>` column, or `nil` under the conditions of ``CassandraClient/Column/udtMap(keyType:)``.
     public var int32UDTMap: [Int32: CassandraClient.Column]? {
         self.udtMap(keyType: Int32.self)
     }
 
-    /// Get a `map<uuid, udt>` column.
+    /// Get a `map<uuid, udt>` column, or `nil` under the conditions of ``CassandraClient/Column/udtMap(keyType:)``.
     public var uuidUDTMap: [Foundation.UUID: CassandraClient.Column]? {
         self.udtMap(keyType: Foundation.UUID.self)
     }
@@ -1023,104 +1082,122 @@ extension CassandraClient.Column {
     }
 
     /// Whether this column's value is a UDT.
-    public var valueIsUDT: Bool {
+    internal var valueIsUDT: Bool {
         cass_value_type(self.rawPointer) == CASS_VALUE_TYPE_UDT
     }
 
     /// Whether this column's value is a list or set.
-    public var valueIsList: Bool {
+    internal var valueIsList: Bool {
         let type = cass_value_type(self.rawPointer)
         return type == CASS_VALUE_TYPE_LIST || type == CASS_VALUE_TYPE_SET
     }
 }
 
 extension CassandraClient.Row {
-    /// Get column value as `[Int8]`.
+    /// Get column value as `[Int8]`, or `nil` if the row has no column with this name
+    /// or ``CassandraClient/Column/int8Array`` is `nil`.
     public func column(_ name: String) -> [Int8]? {
         self.column(name)?.int8Array
     }
 
-    /// Get column value as `[Int8]`.
+    /// Get column value as `[Int8]`, or `nil` if the row has no column at this index
+    /// or ``CassandraClient/Column/int8Array`` is `nil`.
     public func column(_ index: Int) -> [Int8]? {
         self.column(index)?.int8Array
     }
 
-    /// Get column value as `[Int16]`.
+    /// Get column value as `[Int16]`, or `nil` if the row has no column with this name
+    /// or ``CassandraClient/Column/int16Array`` is `nil`.
     public func column(_ name: String) -> [Int16]? {
         self.column(name)?.int16Array
     }
 
-    /// Get column value as `[Int16]`.
+    /// Get column value as `[Int16]`, or `nil` if the row has no column at this index
+    /// or ``CassandraClient/Column/int16Array`` is `nil`.
     public func column(_ index: Int) -> [Int16]? {
         self.column(index)?.int16Array
     }
 
-    /// Get column value as `[Int32]`.
+    /// Get column value as `[Int32]`, or `nil` if the row has no column with this name
+    /// or ``CassandraClient/Column/int32Array`` is `nil`.
     public func column(_ name: String) -> [Int32]? {
         self.column(name)?.int32Array
     }
 
-    /// Get column value as `[Int32]`.
+    /// Get column value as `[Int32]`, or `nil` if the row has no column at this index
+    /// or ``CassandraClient/Column/int32Array`` is `nil`.
     public func column(_ index: Int) -> [Int32]? {
         self.column(index)?.int32Array
     }
 
-    /// Get column value as `[Int64]`.
+    /// Get column value as `[Int64]`, or `nil` if the row has no column with this name
+    /// or ``CassandraClient/Column/int64Array`` is `nil`.
     public func column(_ name: String) -> [Int64]? {
         self.column(name)?.int64Array
     }
 
-    /// Get column value as `[Int64]`.
+    /// Get column value as `[Int64]`, or `nil` if the row has no column at this index
+    /// or ``CassandraClient/Column/int64Array`` is `nil`.
     public func column(_ index: Int) -> [Int64]? {
         self.column(index)?.int64Array
     }
 
-    /// Get column value as `[Float32]`.
+    /// Get column value as `[Float32]`, or `nil` if the row has no column with this name
+    /// or ``CassandraClient/Column/float32Array`` is `nil`.
     public func column(_ name: String) -> [Float32]? {
         self.column(name)?.float32Array
     }
 
-    /// Get column value as `[Float32]`.
+    /// Get column value as `[Float32]`, or `nil` if the row has no column at this index
+    /// or ``CassandraClient/Column/float32Array`` is `nil`.
     public func column(_ index: Int) -> [Float32]? {
         self.column(index)?.float32Array
     }
 
-    /// Get column value as `[Double]`.
+    /// Get column value as `[Double]`, or `nil` if the row has no column with this name
+    /// or ``CassandraClient/Column/doubleArray`` is `nil`.
     public func column(_ name: String) -> [Double]? {
         self.column(name)?.doubleArray
     }
 
-    /// Get column value as `[Double]`.
+    /// Get column value as `[Double]`, or `nil` if the row has no column at this index
+    /// or ``CassandraClient/Column/doubleArray`` is `nil`.
     public func column(_ index: Int) -> [Double]? {
         self.column(index)?.doubleArray
     }
 
-    /// Get column value as `[String]`.
+    /// Get column value as `[String]`, or `nil` if the row has no column with this name
+    /// or ``CassandraClient/Column/stringArray`` is `nil`.
     public func column(_ name: String) -> [String]? {
         self.column(name)?.stringArray
     }
 
-    /// Get column value as `[String]`.
+    /// Get column value as `[String]`, or `nil` if the row has no column at this index
+    /// or ``CassandraClient/Column/stringArray`` is `nil`.
     public func column(_ index: Int) -> [String]? {
         self.column(index)?.stringArray
     }
 
-    /// Get column value as `[UUID]`.
+    /// Get column value as `[Foundation.UUID]`, or `nil` if the row has no column with this name
+    /// or ``CassandraClient/Column/uuidArray`` is `nil`.
     public func column(_ name: String) -> [Foundation.UUID]? {
         self.column(name)?.uuidArray
     }
 
-    /// Get column value as `[UUID]`.
+    /// Get column value as `[Foundation.UUID]`, or `nil` if the row has no column at this index
+    /// or ``CassandraClient/Column/uuidArray`` is `nil`.
     public func column(_ index: Int) -> [Foundation.UUID]? {
         self.column(index)?.uuidArray
     }
 
-    /// Get column value as `[Foundation.Decimal]`.
+    /// Get column value as `[Foundation.Decimal]`, or `nil` if the row has no column with this name
+    /// or ``CassandraClient/Column/decimalArray`` is `nil`.
     public func column(_ name: String) -> [Foundation.Decimal]? {
         self.column(name)?.decimalArray
     }
 
-    /// Get column value as `[Foundation.Decimal]`.
+    /// Get column value as `[Foundation.Decimal]`, or `nil` if the row has no column at this index
+    /// or ``CassandraClient/Column/decimalArray`` is `nil`.
     public func column(_ index: Int) -> [Foundation.Decimal]? {
         self.column(index)?.decimalArray
     }
@@ -1130,6 +1207,8 @@ extension CassandraClient.Row {
 
 extension CassandraClient.Column {
     /// Decrypt column and return as `String`.
+    ///
+    /// Returns `nil` if the value is null. Throws if decryption fails or the plaintext does not decode as `String`.
     public func decryptedString(
         encryptor: CassandraClient.Encryptor,
         context: CassandraClient.EncryptionContext
@@ -1142,6 +1221,8 @@ extension CassandraClient.Column {
     }
 
     /// Decrypt column and return as `[UInt8]`.
+    ///
+    /// Returns `nil` if the value is null. Throws if decryption fails.
     public func decryptedBytes(
         encryptor: CassandraClient.Encryptor,
         context: CassandraClient.EncryptionContext
@@ -1151,6 +1232,8 @@ extension CassandraClient.Column {
     }
 
     /// Decrypt column and return as `Int32`.
+    ///
+    /// Returns `nil` if the value is null. Throws if decryption fails or the plaintext does not decode as `Int32`.
     public func decryptedInt32(
         encryptor: CassandraClient.Encryptor,
         context: CassandraClient.EncryptionContext
@@ -1166,6 +1249,8 @@ extension CassandraClient.Column {
     }
 
     /// Decrypt column and return as `Int64`.
+    ///
+    /// Returns `nil` if the value is null. Throws if decryption fails or the plaintext does not decode as `Int64`.
     public func decryptedInt64(
         encryptor: CassandraClient.Encryptor,
         context: CassandraClient.EncryptionContext
@@ -1181,6 +1266,8 @@ extension CassandraClient.Column {
     }
 
     /// Decrypt column and return as `Double`.
+    ///
+    /// Returns `nil` if the value is null. Throws if decryption fails or the plaintext does not decode as `Double`.
     public func decryptedDouble(
         encryptor: CassandraClient.Encryptor,
         context: CassandraClient.EncryptionContext
@@ -1196,6 +1283,8 @@ extension CassandraClient.Column {
     }
 
     /// Decrypt column and return as `UUID`.
+    ///
+    /// Returns `nil` if the value is null. Throws if decryption fails or the plaintext does not decode as `UUID`.
     public func decryptedUUID(
         encryptor: CassandraClient.Encryptor,
         context: CassandraClient.EncryptionContext
@@ -1212,6 +1301,8 @@ extension CassandraClient.Column {
     }
 
     /// Decrypt column and return as `Date`.
+    ///
+    /// Returns `nil` if the value is null. Throws if decryption fails or the plaintext does not decode as `Date`.
     public func decryptedDate(
         encryptor: CassandraClient.Encryptor,
         context: CassandraClient.EncryptionContext
@@ -1229,6 +1320,9 @@ extension CassandraClient.Column {
 
 extension CassandraClient.Row {
     /// Decrypt column by name and return as `String`.
+    ///
+    /// Returns `nil` if the row has no column with this name or the value is null. Throws as the
+    /// ``CassandraClient/Column`` method of the same name does.
     public func decryptedString(
         _ name: String,
         encryptor: CassandraClient.Encryptor,
@@ -1238,6 +1332,9 @@ extension CassandraClient.Row {
     }
 
     /// Decrypt column by index and return as `String`.
+    ///
+    /// Returns `nil` if the row has no column at this index or the value is null. Throws as the
+    /// ``CassandraClient/Column`` method of the same name does.
     public func decryptedString(
         _ index: Int,
         encryptor: CassandraClient.Encryptor,
@@ -1247,6 +1344,9 @@ extension CassandraClient.Row {
     }
 
     /// Decrypt column by name and return as `[UInt8]`.
+    ///
+    /// Returns `nil` if the row has no column with this name or the value is null. Throws as the
+    /// ``CassandraClient/Column`` method of the same name does.
     public func decryptedBytes(
         _ name: String,
         encryptor: CassandraClient.Encryptor,
@@ -1256,6 +1356,9 @@ extension CassandraClient.Row {
     }
 
     /// Decrypt column by index and return as `[UInt8]`.
+    ///
+    /// Returns `nil` if the row has no column at this index or the value is null. Throws as the
+    /// ``CassandraClient/Column`` method of the same name does.
     public func decryptedBytes(
         _ index: Int,
         encryptor: CassandraClient.Encryptor,
@@ -1265,6 +1368,9 @@ extension CassandraClient.Row {
     }
 
     /// Decrypt column by name and return as `Int32`.
+    ///
+    /// Returns `nil` if the row has no column with this name or the value is null. Throws as the
+    /// ``CassandraClient/Column`` method of the same name does.
     public func decryptedInt32(
         _ name: String,
         encryptor: CassandraClient.Encryptor,
@@ -1274,6 +1380,9 @@ extension CassandraClient.Row {
     }
 
     /// Decrypt column by index and return as `Int32`.
+    ///
+    /// Returns `nil` if the row has no column at this index or the value is null. Throws as the
+    /// ``CassandraClient/Column`` method of the same name does.
     public func decryptedInt32(
         _ index: Int,
         encryptor: CassandraClient.Encryptor,
@@ -1283,6 +1392,9 @@ extension CassandraClient.Row {
     }
 
     /// Decrypt column by name and return as `Int64`.
+    ///
+    /// Returns `nil` if the row has no column with this name or the value is null. Throws as the
+    /// ``CassandraClient/Column`` method of the same name does.
     public func decryptedInt64(
         _ name: String,
         encryptor: CassandraClient.Encryptor,
@@ -1292,6 +1404,9 @@ extension CassandraClient.Row {
     }
 
     /// Decrypt column by index and return as `Int64`.
+    ///
+    /// Returns `nil` if the row has no column at this index or the value is null. Throws as the
+    /// ``CassandraClient/Column`` method of the same name does.
     public func decryptedInt64(
         _ index: Int,
         encryptor: CassandraClient.Encryptor,
@@ -1301,6 +1416,9 @@ extension CassandraClient.Row {
     }
 
     /// Decrypt column by name and return as `Double`.
+    ///
+    /// Returns `nil` if the row has no column with this name or the value is null. Throws as the
+    /// ``CassandraClient/Column`` method of the same name does.
     public func decryptedDouble(
         _ name: String,
         encryptor: CassandraClient.Encryptor,
@@ -1310,6 +1428,9 @@ extension CassandraClient.Row {
     }
 
     /// Decrypt column by index and return as `Double`.
+    ///
+    /// Returns `nil` if the row has no column at this index or the value is null. Throws as the
+    /// ``CassandraClient/Column`` method of the same name does.
     public func decryptedDouble(
         _ index: Int,
         encryptor: CassandraClient.Encryptor,
@@ -1319,6 +1440,9 @@ extension CassandraClient.Row {
     }
 
     /// Decrypt column by name and return as `UUID`.
+    ///
+    /// Returns `nil` if the row has no column with this name or the value is null. Throws as the
+    /// ``CassandraClient/Column`` method of the same name does.
     public func decryptedUUID(
         _ name: String,
         encryptor: CassandraClient.Encryptor,
@@ -1328,6 +1452,9 @@ extension CassandraClient.Row {
     }
 
     /// Decrypt column by index and return as `UUID`.
+    ///
+    /// Returns `nil` if the row has no column at this index or the value is null. Throws as the
+    /// ``CassandraClient/Column`` method of the same name does.
     public func decryptedUUID(
         _ index: Int,
         encryptor: CassandraClient.Encryptor,
@@ -1337,6 +1464,9 @@ extension CassandraClient.Row {
     }
 
     /// Decrypt column by name and return as `Date`.
+    ///
+    /// Returns `nil` if the row has no column with this name or the value is null. Throws as the
+    /// ``CassandraClient/Column`` method of the same name does.
     public func decryptedDate(
         _ name: String,
         encryptor: CassandraClient.Encryptor,
@@ -1346,6 +1476,9 @@ extension CassandraClient.Row {
     }
 
     /// Decrypt column by index and return as `Date`.
+    ///
+    /// Returns `nil` if the row has no column at this index or the value is null. Throws as the
+    /// ``CassandraClient/Column`` method of the same name does.
     public func decryptedDate(
         _ index: Int,
         encryptor: CassandraClient.Encryptor,

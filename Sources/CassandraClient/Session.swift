@@ -16,6 +16,7 @@ internal import CDataStaxDriver
 import Dispatch
 import Foundation
 import Logging
+import Metrics
 import Synchronization
 
 extension CassandraClient.Session {
@@ -491,16 +492,17 @@ extension CassandraClient {
         }
 
         /// Poll the driver's metrics snapshot on the configured cadence until the calling task is cancelled.
-        /// Returns at once when metrics are disabled or the interval is `nil` or not positive.
+        /// Returns immediately when the interval is `nil` or not positive, or no swift-metrics backend has been
+        /// bootstrapped.
         ///
         /// A tick records gauges only while the session is connected and shutdown has not begun. The snapshot
         /// is read inside the `_pollerStopped` lock, and `stopMetricsPoller()` sets the flag under that lock
         /// before `close()`, so no tick overlaps `close()` and none records once shutdown begins. `_state` and
         /// `_pollerStopped` are never held together.
         func runMetricsPoller() async {
-            guard self.configuration.metricsEnabled,
-                let interval = self.configuration.metricsPollInterval,
-                interval > .zero
+            guard let interval = self.configuration.metricsPollInterval,
+                interval > .zero,
+                !(MetricsSystem.factory is NOOPMetricsHandler)
             else { return }
 
             // Created on the first recording tick, so no gauge exists before the session connects.
@@ -546,23 +548,6 @@ extension CassandraClient.Session {
     }
 
     /// Query small data-sets that fit into memory. Only use this when it's safe to buffer the entire data-set into memory.
-    func query<T>(
-        _ query: String,
-        parameters: [CassandraClient.Statement.Value] = [],
-        options: CassandraClient.Statement.Options = .init(),
-        logger: Logger,
-        transform: @escaping (CassandraClient.Row) -> T?
-    ) async throws -> [T] {
-        let rows = try await self.query(
-            query,
-            parameters: parameters,
-            options: options,
-            logger: logger
-        )
-        return rows.compactMap(transform)
-    }
-
-    /// Query small data-sets that fit into memory. Only use this when it's safe to buffer the entire data-set into memory.
     func query<T: Decodable>(
         _ query: String,
         parameters: [CassandraClient.Statement.Value] = [],
@@ -601,7 +586,7 @@ extension CassandraClient.Session {
     ///
     /// - Important:
     ///   - Advancing the iterator invalidates values retrieved by the previous iteration.
-    ///   - Attempting to wrap the ``CassandraClient/Rows`` sequence in a list will not work, use the transformer variant instead.
+    ///   - Attempting to wrap the ``CassandraClient/Rows`` sequence in a list will not work; map each row to a value instead, for example with `rows.compactMap { row in ... }`.
     func query(
         _ query: String,
         parameters: [CassandraClient.Statement.Value] = [],
@@ -642,17 +627,15 @@ extension CassandraClient.Session {
         pageSize: Int32,
         options: CassandraClient.Statement.Options = .init(),
         logger: Logger
-    ) async throws -> AsyncThrowingMapSequence<CassandraClient.PaginatedRows, T> {
-        let paginatedRows = try await self.query(
+    ) async throws -> some AsyncSequence<T, any Swift.Error> {
+        try await self.query(
             query,
             parameters: parameters,
             pageSize: pageSize,
             options: options,
-            logger: logger
+            logger: logger,
+            withModelType: T.self
         )
-        return paginatedRows.map { row in
-            try T(from: self.makeDecoder(row: row, options: options))
-        }
     }
 
     /// Query large data-sets where the number of rows fetched at a time is limited by `pageSize`,
@@ -670,14 +653,17 @@ extension CassandraClient.Session {
         options: CassandraClient.Statement.Options = .init(),
         logger: Logger,
         withModelType model: T.Type
-    ) async throws -> AsyncThrowingMapSequence<CassandraClient.PaginatedRows, T> {
-        try await self.query(
+    ) async throws -> some AsyncSequence<T, any Swift.Error> {
+        let paginatedRows: CassandraClient.PaginatedRows = try await self.query(
             query,
             parameters: parameters,
             pageSize: pageSize,
             options: options,
             logger: logger
         )
+        return paginatedRows.map { row in
+            try T(from: self.makeDecoder(row: row, options: options))
+        }
     }
 
     /// Execute a prepared statement and decode each row into a `Decodable` type.
@@ -861,7 +847,7 @@ extension CassandraClient.Session {
     ///
     /// - Parameters:
     ///   - configuration: Options to apply to the batch.
-    ///   - logger: If `nil`, the client's default `Logger` is used.
+    ///   - logger: The logger for the request.
     ///   - build: Closure that adds statements to the batch.
     func batch(
         configuration: CassandraClient.Batch.Configuration = .init(),
@@ -1068,9 +1054,9 @@ private func callAndReleaseUnmanagedClosure(_ opaque: UnsafeRawPointer) {
 }
 
 private final class Box<T> {
-    public let value: T
+    let value: T
 
-    public init(_ value: T) {
+    init(_ value: T) {
         self.value = value
     }
 }
