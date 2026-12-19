@@ -23,6 +23,8 @@ import ServiceLifecycle
 /// Use ``withClient(configuration:_:)`` for work with a bounded scope. To own a client for longer,
 /// create it with ``init(configuration:)`` and run ``run()``, for example as a service in a
 /// `ServiceGroup`.
+///
+/// A class because it has a `deinit` that checks run and shutdown state.
 public final class CassandraClient: Sendable {
     var encryptor: CassandraClient.Encryptor? {
         self.configuration.encryptor
@@ -173,6 +175,7 @@ extension CassandraClient {
     ///
     /// **All** rows are returned, unless the statement sets a page size with
     /// ``Statement/setPagingSize(_:)``, which limits the result to a single page.
+    /// The whole result is buffered in memory; use ``execute(statement:pageSize:)`` for large results.
     ///
     /// - Parameters:
     ///   - statement: The ``Statement`` to execute.
@@ -224,7 +227,7 @@ extension CassandraClient {
     ///   - parameters: The values to bind to the statement's `?` placeholders.
     ///   - options: Statement options (consistency, timeout, encryption context).
     ///
-    /// - Returns: The resulting ``Rows``.
+    /// - Returns: The resulting ``Rows``, buffered in memory. Bound large results with a CQL `LIMIT`.
     public func execute(
         prepared: PreparedStatement,
         parameters: [Statement.Value] = [],
@@ -245,38 +248,11 @@ extension CassandraClient {
     ///   - parameters: The values to bind to the statement's `?` placeholders.
     ///   - options: Statement options (consistency, timeout, encryption context).
     ///
-    /// - Returns: The decoded rows.
+    /// - Returns: The decoded rows, buffered in memory. Bound large results with a CQL `LIMIT`.
     public func execute<T: Decodable>(
         prepared: PreparedStatement,
         parameters: [Statement.Value] = [],
         options: Statement.Options = .init()
-    ) async throws -> [T] {
-        try await self.defaultSession.execute(
-            prepared: prepared,
-            parameters: parameters,
-            options: options,
-            logger: Logger.current
-        )
-    }
-
-    /// Execute a ``PreparedStatement`` and decode each row into `model`.
-    ///
-    /// This is equivalent to the sibling `execute(...)` overload that infers `T` purely from the return type,
-    /// but spells out the decoded type explicitly at the call site, e.g.
-    /// `try await cassandraClient.execute(prepared: statement, withModelType: Model.self)`.
-    ///
-    /// - Parameters:
-    ///   - prepared: The ``PreparedStatement`` to execute.
-    ///   - parameters: The values to bind to the statement's `?` placeholders.
-    ///   - options: Statement options (consistency, timeout, encryption context).
-    ///   - model: The type to decode each row into.
-    ///
-    /// - Returns: The decoded rows.
-    public func execute<T: Decodable>(
-        prepared: PreparedStatement,
-        parameters: [Statement.Value] = [],
-        options: Statement.Options = .init(),
-        withModelType model: T.Type
     ) async throws -> [T] {
         try await self.defaultSession.execute(
             prepared: prepared,
@@ -321,6 +297,7 @@ extension CassandraClient {
     }
 
     /// Query small data-sets that fit into memory. Only use this when it's safe to buffer the entire data-set into memory.
+    /// For large results, use `query(_:parameters:pageSize:options:)`.
     public func query<T: Decodable>(
         _ query: String,
         parameters: [Statement.Value] = [],
@@ -329,25 +306,12 @@ extension CassandraClient {
         try await self.defaultSession.query(query, parameters: parameters, options: options, logger: Logger.current)
     }
 
-    /// Query small data-sets that fit into memory, decoding each row into `model`.
+    /// Query small data-sets, reading rows through an iterator.
     ///
-    /// This is equivalent to the sibling `query(...)` overload that infers `T` purely from the return type,
-    /// but spells out the decoded type explicitly at the call site, e.g.
-    /// `try await cassandraClient.query("select ...", withModelType: Model.self)`.
-    public func query<T: Decodable>(
-        _ query: String,
-        parameters: [Statement.Value] = [],
-        options: Statement.Options = .init(),
-        withModelType model: T.Type
-    ) async throws -> [T] {
-        try await self.defaultSession.query(query, parameters: parameters, options: options, logger: Logger.current)
-    }
-
-    /// Query large data-sets where using an interator helps control memory usage.
+    /// The whole result is buffered in memory; use `query(_:parameters:pageSize:options:)` for large results.
     ///
-    /// - Important:
-    ///   - Advancing the iterator invalidates values retrieved by the previous iteration.
-    ///   - Attempting to wrap the ``Rows`` sequence in a list will not work; map each row to a value instead, for example with `rows.compactMap { row in ... }`.
+    /// - Important: A ``Row`` and its columns are valid only until the iterator advances. To keep
+    ///   values, map each row to a value, for example with `rows.compactMap { row in ... }`.
     public func query(
         _ query: String,
         parameters: [Statement.Value] = [],
@@ -380,7 +344,7 @@ extension CassandraClient {
     ///
     /// A non-positive `pageSize` fails the call with ``CassandraClient/Error/badParams(_:)``.
     ///
-    /// - Note: Unlike the raw ``query(_:parameters:pageSize:options:)`` sequence, decoded values
+    /// - Note: Unlike the raw `query(_:parameters:pageSize:options:)` sequence, decoded values
     ///   are independent Swift values and remain valid after the sequence is advanced.
     public func query<T: Decodable & Sendable>(
         _ query: String,
@@ -401,9 +365,7 @@ extension CassandraClient {
     /// Query large data-sets where the number of rows fetched at a time is limited by `pageSize`,
     /// decoding each row into `model` as the sequence is iterated.
     ///
-    /// This is equivalent to the sibling `query(...)` overload that infers `T` purely from the return type,
-    /// but spells out the decoded type explicitly at the call site, e.g.
-    /// `try await cassandraClient.query("select ...", pageSize: 100, withModelType: Model.self)`.
+    /// The return type is opaque, so annotating a local cannot pin `T`; `model` names it at the call site.
     ///
     /// A non-positive `pageSize` fails the call with ``CassandraClient/Error/badParams(_:)``.
     public func query<T: Decodable & Sendable>(

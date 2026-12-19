@@ -167,10 +167,7 @@ final class PaginatedDecodingIntegrationTests: XCTestCase {
             decoded.append(item)
         }
 
-        let buffered = try await client.query(
-            Self.selectAll(table),
-            withModelType: Item.self
-        )
+        let buffered: [Item] = try await client.query(Self.selectAll(table))
         XCTAssertEqual(decoded.count, count, "every row should be yielded")
         XCTAssertEqual(decoded, buffered, "paged decoding should match the buffered decoding query")
         XCTAssertEqual(

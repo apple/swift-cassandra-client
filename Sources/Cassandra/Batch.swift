@@ -148,14 +148,33 @@ extension CassandraClient {
             /// Whether every statement in the batch is safe to apply more than once. When `true`, the driver
             /// may retry the batch or execute it speculatively. Default `false`.
             public var isIdempotent: Bool = false
-            /// Whether tracing is enabled for this batch. Default `false`.
+            /// Whether the batch uses Cassandra's server-side query tracing, not distributed-tracing spans.
+            /// Default `false`.
             public var tracing: Bool = false
             /// The keyspace for the batch, which overrides the session's keyspace from protocol v5. `nil` uses the
             /// keyspace of the first statement in the batch that has one.
             public var keyspace: String?
 
-            /// Creates a configuration with all options at their defaults.
-            public init() {}
+            /// Creates a configuration with the given options.
+            public init(
+                type: Kind = .logged,
+                consistency: CassandraClient.Consistency? = nil,
+                serialConsistency: CassandraClient.SerialConsistency? = nil,
+                timestamp: Foundation.Date? = nil,
+                requestTimeout: Duration? = nil,
+                isIdempotent: Bool = false,
+                tracing: Bool = false,
+                keyspace: String? = nil
+            ) {
+                self.type = type
+                self.consistency = consistency
+                self.serialConsistency = serialConsistency
+                self.timestamp = timestamp
+                self.requestTimeout = requestTimeout
+                self.isIdempotent = isIdempotent
+                self.tracing = tracing
+                self.keyspace = keyspace
+            }
         }
     }
 }

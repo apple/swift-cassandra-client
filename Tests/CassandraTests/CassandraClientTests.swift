@@ -1562,23 +1562,19 @@ final class Tests: XCTestCase {
         }
     }
 
-    func testQueryDecodingWithModelTypeAsync() throws {
+    func testQueryDecodingAsync() throws {
         let client = self.cassandraClient
         runAsyncAndWaitFor {
             let tableName = "test_\(DispatchTime.now().uptimeNanoseconds)"
             try await client.execute("create table \(tableName) (id int primary key, name text);")
             try await client.execute("insert into \(tableName) (id, name) values (1, 'alice');")
 
-            // No type annotation on `result`: the `withModelType:` argument is the only thing binding `T`.
-            let result = try await client.query(
-                "select id, name from \(tableName) where id = 1;",
-                withModelType: Person.self
-            )
+            let result: [Person] = try await client.query("select id, name from \(tableName) where id = 1;")
             XCTAssertEqual(result, [Person(id: 1, name: "alice")])
         }
     }
 
-    func testPreparedStatementDecodingWithModelTypeAsync() throws {
+    func testPreparedStatementDecodingAsync() throws {
         let client = self.cassandraClient
         runAsyncAndWaitFor {
             let tableName = "test_\(DispatchTime.now().uptimeNanoseconds)"
@@ -1588,18 +1584,13 @@ final class Tests: XCTestCase {
             _ = try await client.execute(prepared: insertStmt, parameters: [.int32(1), .string("alice")])
 
             let selectStmt = try await client.prepare("select id, name from \(tableName) where id = ?")
-            // No type annotation on `result`: the `withModelType:` argument is the only thing binding `T`.
-            let result = try await client.execute(
-                prepared: selectStmt,
-                parameters: [.int32(1)],
-                withModelType: Person.self
-            )
+            let result: [Person] = try await client.execute(prepared: selectStmt, parameters: [.int32(1)])
             XCTAssertEqual(result, [Person(id: 1, name: "alice")])
         }
     }
 }
 
-/// Row fixture shared by the `withModelType:` decoding tests.
+/// Row fixture shared by the decoding tests.
 private struct Person: Codable, Equatable {
     let id: Int32
     let name: String

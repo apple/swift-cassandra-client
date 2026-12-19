@@ -587,7 +587,7 @@ struct SwiftConfigurationTests {
     func tlsDefaults() throws {
         let config = try self.makeConfiguration(adding: ["tls.enabled": true])
         let tls = try #require(config.transportSecurity.tls)
-        #expect(tls.trustedCertificates == nil)
+        #expect(tls.trustedCertificates == [])
         #expect(tls.certificateVerification == .ipAddressVerification)
         #expect(tls.clientCredentials == nil)
     }

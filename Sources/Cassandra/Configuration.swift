@@ -664,7 +664,8 @@ extension CassandraClient.Configuration {
     /// TLS configuration for connections to the cluster.
     public struct TLS: Sendable {
         /// Certificates the peer's certificate chain is validated against. The driver loads no system trust
-        /// anchors, so `nil` fails every verification mode except ``CertificateVerification/none``.
+        /// anchors, so `nil` or an empty array fails every verification mode except
+        /// ``CertificateVerification/none``.
         ///
         /// Certificates must be strict DER encodings, as `X509.Certificate` requires; a certificate that only
         /// looser parsers accept cannot be loaded.
@@ -727,7 +728,7 @@ extension CassandraClient.Configuration {
         /// ``none`` checks nothing at all.
         ///
         /// Every case except ``none`` validates the chain against ``trustedCertificates``
-        /// alone. The driver loads no system trust anchors, so leaving that property `nil` fails
+        /// alone. The driver loads no system trust anchors, so leaving that property empty fails
         /// verification rather than falling back to the platform's certificate store.
         public struct CertificateVerification: Sendable, Hashable {
             fileprivate enum Backing: CaseIterable {
@@ -782,10 +783,22 @@ extension CassandraClient.Configuration {
             }
         }
 
-        /// Creates TLS settings that verify the peer with ``CertificateVerification/ipAddressVerification``,
-        /// with no trusted certificates and no client credentials. Set ``trustedCertificates`` before
-        /// connecting.
-        public init() {}
+        /// Creates TLS settings with the certificates to trust.
+        ///
+        /// - Parameters:
+        ///   - trustedCertificates: Certificates the peer's certificate chain is validated against. An empty
+        ///     array fails every verification mode except ``CertificateVerification/none``.
+        ///   - certificateVerification: Verification performed on the peer's certificate.
+        ///   - clientCredentials: The certificate and private key the client presents. `nil` presents none.
+        public init(
+            trustedCertificates: [X509.Certificate],
+            certificateVerification: CertificateVerification = .ipAddressVerification,
+            clientCredentials: ClientCredentials? = nil
+        ) {
+            self.trustedCertificates = trustedCertificates
+            self.certificateVerification = certificateVerification
+            self.clientCredentials = clientCredentials
+        }
 
         /// The driver verify flags for ``certificateVerification``. The driver reads these as a bitmask and
         /// runs `SSL_get_verify_result` only when `CASS_SSL_VERIFY_PEER_CERT` is set, so the identity

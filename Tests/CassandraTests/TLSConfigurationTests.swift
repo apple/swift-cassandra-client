@@ -43,13 +43,13 @@ final class TLSConfigurationTests: XCTestCase {
     )
         throws -> CassandraClient.Configuration.TLS
     {
-        var tls = CassandraClient.Configuration.TLS()
-        tls.trustedCertificates = [identity.certificate]
-        tls.clientCredentials = try .init(
-            certificateChain: chain ?? [identity.certificate],
-            privateKey: key ?? identity.privateKey
+        CassandraClient.Configuration.TLS(
+            trustedCertificates: [identity.certificate],
+            clientCredentials: try .init(
+                certificateChain: chain ?? [identity.certificate],
+                privateKey: key ?? identity.privateKey
+            )
         )
-        return tls
     }
 
     /// The driver accepts the PEM written from the typed certificate and the key's PEM text.
@@ -93,7 +93,34 @@ final class TLSConfigurationTests: XCTestCase {
     /// The default verifies the peer's identity, so a certificate that merely chains to a trusted
     /// issuer is not accepted for an address it does not name.
     func testDefaultVerifiesPeerIdentity() {
-        XCTAssertEqual(CassandraClient.Configuration.TLS().certificateVerification, .ipAddressVerification)
+        XCTAssertEqual(
+            CassandraClient.Configuration.TLS(trustedCertificates: []).certificateVerification,
+            .ipAddressVerification
+        )
+    }
+
+    /// The initializer sets all three properties, and defaults to identity verification and no client
+    /// credentials.
+    func testInitializerSetsEveryProperty() throws {
+        let identity = try TLSTestIdentity()
+        let credentials = try CassandraClient.Configuration.TLS.ClientCredentials(
+            certificateChain: [identity.certificate],
+            privateKey: identity.privateKey
+        )
+        let tls = CassandraClient.Configuration.TLS(
+            trustedCertificates: [identity.certificate],
+            certificateVerification: .fullVerification,
+            clientCredentials: credentials
+        )
+        XCTAssertEqual(tls.trustedCertificates, [identity.certificate])
+        XCTAssertEqual(tls.certificateVerification, .fullVerification)
+        XCTAssertEqual(tls.clientCredentials?.certificateChain, [identity.certificate])
+        XCTAssertEqual(tls.clientCredentials?.privateKey, identity.privateKey)
+
+        let defaults = CassandraClient.Configuration.TLS(trustedCertificates: [identity.certificate])
+        XCTAssertEqual(defaults.trustedCertificates, [identity.certificate])
+        XCTAssertEqual(defaults.certificateVerification, .ipAddressVerification)
+        XCTAssertNil(defaults.clientCredentials)
     }
 
     // MARK: - Flag mapping
@@ -274,9 +301,7 @@ final class TLSConfigurationTests: XCTestCase {
     private func makeTLS(
         verification: CassandraClient.Configuration.TLS.CertificateVerification
     ) -> CassandraClient.Configuration.TLS {
-        var tls = CassandraClient.Configuration.TLS()
-        tls.certificateVerification = verification
-        return tls
+        CassandraClient.Configuration.TLS(trustedCertificates: [], certificateVerification: verification)
     }
 
     /// Builds the cluster and discards it. The tests assert on whether building throws; none of them use

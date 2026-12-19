@@ -351,13 +351,13 @@ extension CassandraClient.Configuration.TLS {
         guard configReader.bool(forKey: "enabled", default: false) else {
             return nil
         }
-        self.init()
-
+        var trustedCertificates: [X509.Certificate] = []
         if let entries = configReader.stringArray(forKey: "trustedCertificates") {
-            self.trustedCertificates = try entries.enumerated().flatMap { index, entry in
+            trustedCertificates = try entries.enumerated().flatMap { index, entry in
                 try Self.certificates(fromPEM: entry, key: "trustedCertificates[\(index)]")
             }
         }
+        var certificateVerification = CertificateVerification.ipAddressVerification
         if let name = configReader.string(forKey: "certificateVerification") {
             guard let verification = CertificateVerificationName(rawValue: name) else {
                 let valids = CertificateVerificationName.allCases.map(\.rawValue).joined(separator: ", ")
@@ -365,7 +365,7 @@ extension CassandraClient.Configuration.TLS {
                     message: "'certificateVerification' \(name) is invalid. Valid values: \(valids)"
                 )
             }
-            self.certificateVerification = CertificateVerification(verification)
+            certificateVerification = CertificateVerification(verification)
         }
 
         if configReader.string(forKey: "privateKeyPassword", isSecret: true) != nil {
@@ -375,19 +375,25 @@ extension CassandraClient.Configuration.TLS {
         }
         let certificate = configReader.string(forKey: "certificate")
         let privateKey = configReader.string(forKey: "privateKey", isSecret: true)
+        let clientCredentials: ClientCredentials?
         switch (certificate, privateKey) {
         case (let certificate?, let privateKey?):
-            self.clientCredentials = try ClientCredentials(
+            clientCredentials = try ClientCredentials(
                 certificateChain: try Self.certificates(fromPEM: certificate, key: "certificate"),
                 privateKey: try Self.privateKey(fromPEM: privateKey)
             )
         case (nil, nil):
-            break
+            clientCredentials = nil
         default:
             throw CassandraClient.ConfigurationError(
                 message: "'certificate' and 'privateKey' must be set together"
             )
         }
+        self.init(
+            trustedCertificates: trustedCertificates,
+            certificateVerification: certificateVerification,
+            clientCredentials: clientCredentials
+        )
     }
 
     /// Whether a PEM private key is encrypted, from its first line or its `Proc-Type` header. Only whole lines
