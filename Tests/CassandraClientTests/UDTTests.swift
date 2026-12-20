@@ -352,4 +352,70 @@ final class UDTTests: XCTestCase {
         XCTAssertEqual(read.first?.field("a")?.string, "p")
         XCTAssertEqual(read.first?.field("b")?.int32, 9)
     }
+
+    func testPreparedUDTSetRoundtrip() async throws {
+        let typeName = try await self.makeType()
+        let tableName = "test_\(self.uniqueSuffix())"
+        try await self.cassandraClient.execute(
+            "create table \(tableName) (id uuid primary key, items set<frozen<\(typeName)>>)"
+        )
+
+        let id = UUID()
+        let prepared = try await self.cassandraClient.prepare(
+            "insert into \(tableName) (id, items) values (?, ?)"
+        )
+        _ = try await self.cassandraClient.execute(
+            prepared: prepared,
+            parameters: [
+                .uuid(id),
+                .udtSet([
+                    Self.value(a: "first", b: 1, c: 1.5, d: true, typeName: typeName),
+                    Self.value(a: "second", b: 2, c: 2.5, d: false, typeName: typeName),
+                ]),
+            ]
+        )
+
+        let rows = try await self.cassandraClient.query(
+            "select items from \(tableName) where id = ?",
+            parameters: [.uuid(id)]
+        )
+        let read = try XCTUnwrap(try XCTUnwrap(rows.first).column("items")?.udtArray)
+        let names = Set(read.compactMap { $0.field("a")?.string })
+        XCTAssertEqual(names, ["first", "second"])
+    }
+
+    func testPreparedUDTWithListFields() async throws {
+        let typeName = "tagged_\(self.uniqueSuffix())"
+        let tableName = "test_\(self.uniqueSuffix())"
+        try await self.cassandraClient.execute(
+            "create type \(typeName) (labels list<text>, scores list<int>)"
+        )
+        try await self.cassandraClient.execute(
+            "create table \(tableName) (id uuid primary key, item frozen<\(typeName)>)"
+        )
+
+        let id = UUID()
+        let udt = CassandraClient.UDT(
+            typeName: typeName,
+            fields: [
+                ("labels", .stringArray(["one", "two"])),
+                ("scores", .int32Array([10, 20])),
+            ]
+        )
+        let prepared = try await self.cassandraClient.prepare(
+            "insert into \(tableName) (id, item) values (?, ?)"
+        )
+        _ = try await self.cassandraClient.execute(
+            prepared: prepared,
+            parameters: [.uuid(id), .udt(udt)]
+        )
+
+        let rows = try await self.cassandraClient.query(
+            "select item from \(tableName) where id = ?",
+            parameters: [.uuid(id)]
+        )
+        let item: CassandraClient.Column = try XCTUnwrap(try XCTUnwrap(rows.first).column("item"))
+        XCTAssertEqual(item.field("labels")?.stringArray, ["one", "two"])
+        XCTAssertEqual(item.field("scores")?.int32Array, [10, 20])
+    }
 }

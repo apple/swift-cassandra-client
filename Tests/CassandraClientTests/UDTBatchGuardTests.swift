@@ -36,4 +36,22 @@ final class UDTBatchGuardTests: XCTestCase {
             XCTAssertEqual(error, CassandraClient.Error.badParams("UDT parameters are not supported in batches"))
         }
     }
+
+    func testBatchRejectsStatementWithUDTSetParameter() throws {
+        let udt = CassandraClient.UDT(typeName: "address", fields: [("city", .string("Cupertino"))])
+        let statement = try CassandraClient.Statement(
+            query: "INSERT INTO people (id, addresses) VALUES (?, ?)",
+            parameters: [.int32(1), .udtSet([udt])],
+            options: .init(),
+            encryptor: nil
+        )
+        var batch = try CassandraClient.Batch(configuration: .init(), resolver: nil)
+
+        do {
+            try batch.add(statement: statement)
+            XCTFail("Expected badParams for a UDT set parameter in a batch")
+        } catch let error as CassandraClient.Error {
+            XCTAssertEqual(error, CassandraClient.Error.badParams("UDT parameters are not supported in batches"))
+        }
+    }
 }
