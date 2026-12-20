@@ -267,12 +267,22 @@ extension CassandraClient {
         }
 
         private func bindArray<T>(_ array: [T], at index: Int) throws -> CassError {
-            guard let collection = cass_collection_new(CASS_COLLECTION_TYPE_LIST, array.count) else {
+            let collection = try self.makeCollection(array, collectionType: CASS_COLLECTION_TYPE_LIST)
+            defer { cass_collection_free(collection) }
+            return cass_statement_bind_collection(self.rawPointer, index, collection)
+        }
+
+        private func makeCollection<C: Collection>(
+            _ elements: C,
+            collectionType: CassCollectionType
+        ) throws -> OpaquePointer {
+            guard let collection = cass_collection_new(collectionType, elements.count) else {
                 throw CassandraClient.Error.badParams("Failed to create collection")
             }
-            defer { cass_collection_free(collection) }
+            var returned = false
+            defer { if !returned { cass_collection_free(collection) } }
 
-            for element in array {
+            for element in elements {
                 let appendResult: CassError
                 switch element {
                 case let value as Int8:
@@ -298,14 +308,15 @@ extension CassandraClient {
                         cass_collection_append_decimal(collection, buffer.baseAddress, buffer.count, scale)
                     }
                 default:
-                    throw CassandraClient.Error.badParams("Array of \(T.self) is not supported")
+                    throw CassandraClient.Error.badParams("Collection of \(C.Element.self) is not supported")
                 }
 
                 guard appendResult == CASS_OK else {
                     throw CassandraClient.Error(appendResult)
                 }
             }
-            return cass_statement_bind_collection(self.rawPointer, index, collection)
+            returned = true
+            return collection
         }
 
         private func bindDecimal(_ value: Foundation.Decimal, at index: Int) throws -> CassError {
@@ -345,7 +356,19 @@ extension CassandraClient {
             case .udt(let udt):
                 return try self.bindUDT(udt, at: index, keyspaceMeta: keyspaceMeta)
             case .udtArray(let udts):
-                return try self.bindUDTArray(udts, at: index, keyspaceMeta: keyspaceMeta)
+                return try self.bindUDTCollection(
+                    udts,
+                    collectionType: CASS_COLLECTION_TYPE_LIST,
+                    at: index,
+                    keyspaceMeta: keyspaceMeta
+                )
+            case .udtSet(let udts):
+                return try self.bindUDTCollection(
+                    udts,
+                    collectionType: CASS_COLLECTION_TYPE_SET,
+                    at: index,
+                    keyspaceMeta: keyspaceMeta
+                )
             default:
                 return try self.bindUDTMapCases(parameter, at: index, keyspaceMeta: keyspaceMeta)
             }
@@ -423,6 +446,85 @@ extension CassandraClient {
                 let nestedUserType = try self.makeUserType(nested, keyspaceMeta: keyspaceMeta)
                 defer { cass_user_type_free(nestedUserType) }
                 return cass_user_type_set_user_type_by_name(userType, name, nestedUserType)
+            case .int8Array(let v):
+                return try self.setUDTCollectionField(
+                    userType,
+                    name: name,
+                    elements: v,
+                    collectionType: CASS_COLLECTION_TYPE_LIST
+                )
+            case .int16Array(let v):
+                return try self.setUDTCollectionField(
+                    userType,
+                    name: name,
+                    elements: v,
+                    collectionType: CASS_COLLECTION_TYPE_LIST
+                )
+            case .int32Array(let v):
+                return try self.setUDTCollectionField(
+                    userType,
+                    name: name,
+                    elements: v,
+                    collectionType: CASS_COLLECTION_TYPE_LIST
+                )
+            case .int64Array(let v):
+                return try self.setUDTCollectionField(
+                    userType,
+                    name: name,
+                    elements: v,
+                    collectionType: CASS_COLLECTION_TYPE_LIST
+                )
+            case .float32Array(let v):
+                return try self.setUDTCollectionField(
+                    userType,
+                    name: name,
+                    elements: v,
+                    collectionType: CASS_COLLECTION_TYPE_LIST
+                )
+            case .doubleArray(let v):
+                return try self.setUDTCollectionField(
+                    userType,
+                    name: name,
+                    elements: v,
+                    collectionType: CASS_COLLECTION_TYPE_LIST
+                )
+            case .stringArray(let v):
+                return try self.setUDTCollectionField(
+                    userType,
+                    name: name,
+                    elements: v,
+                    collectionType: CASS_COLLECTION_TYPE_LIST
+                )
+            case .uuidArray(let v):
+                return try self.setUDTCollectionField(
+                    userType,
+                    name: name,
+                    elements: v,
+                    collectionType: CASS_COLLECTION_TYPE_LIST
+                )
+            case .decimalArray(let v):
+                return try self.setUDTCollectionField(
+                    userType,
+                    name: name,
+                    elements: v,
+                    collectionType: CASS_COLLECTION_TYPE_LIST
+                )
+            case .udtArray(let udts):
+                let collection = try self.makeUDTCollection(
+                    udts,
+                    collectionType: CASS_COLLECTION_TYPE_LIST,
+                    keyspaceMeta: keyspaceMeta
+                )
+                defer { cass_collection_free(collection) }
+                return cass_user_type_set_collection_by_name(userType, name, collection)
+            case .udtSet(let udts):
+                let collection = try self.makeUDTCollection(
+                    udts,
+                    collectionType: CASS_COLLECTION_TYPE_SET,
+                    keyspaceMeta: keyspaceMeta
+                )
+                defer { cass_collection_free(collection) }
+                return cass_user_type_set_collection_by_name(userType, name, collection)
             default:
                 throw CassandraClient.Error.badParams("UDT field '\(name)' of type \(value) is not supported")
             }
@@ -434,11 +536,42 @@ extension CassandraClient {
             return cass_statement_bind_user_type(self.rawPointer, index, userType)
         }
 
-        private func bindUDTArray(_ udts: [UDT], at index: Int, keyspaceMeta: OpaquePointer) throws -> CassError {
-            guard let collection = cass_collection_new(CASS_COLLECTION_TYPE_LIST, udts.count) else {
+        private func setUDTCollectionField<C: Collection>(
+            _ userType: OpaquePointer,
+            name: String,
+            elements: C,
+            collectionType: CassCollectionType
+        ) throws -> CassError {
+            let collection = try self.makeCollection(elements, collectionType: collectionType)
+            defer { cass_collection_free(collection) }
+            return cass_user_type_set_collection_by_name(userType, name, collection)
+        }
+
+        private func bindUDTCollection(
+            _ udts: [UDT],
+            collectionType: CassCollectionType,
+            at index: Int,
+            keyspaceMeta: OpaquePointer
+        ) throws -> CassError {
+            let collection = try self.makeUDTCollection(
+                udts,
+                collectionType: collectionType,
+                keyspaceMeta: keyspaceMeta
+            )
+            defer { cass_collection_free(collection) }
+            return cass_statement_bind_collection(self.rawPointer, index, collection)
+        }
+
+        private func makeUDTCollection(
+            _ udts: [UDT],
+            collectionType: CassCollectionType,
+            keyspaceMeta: OpaquePointer
+        ) throws -> OpaquePointer {
+            guard let collection = cass_collection_new(collectionType, udts.count) else {
                 throw CassandraClient.Error.badParams("Failed to create collection")
             }
-            defer { cass_collection_free(collection) }
+            var returned = false
+            defer { if !returned { cass_collection_free(collection) } }
 
             for udt in udts {
                 let userType = try self.makeUserType(udt, keyspaceMeta: keyspaceMeta)
@@ -448,7 +581,8 @@ extension CassandraClient {
                     throw CassandraClient.Error(result)
                 }
             }
-            return cass_statement_bind_collection(self.rawPointer, index, collection)
+            returned = true
+            return collection
         }
 
         /// Sets the maximum number of rows the server returns per page for this statement.
@@ -536,6 +670,7 @@ extension CassandraClient {
 
                 case udt(UDT)
                 case udtArray([UDT])
+                case udtSet([UDT])
                 case stringUDTMap([String: UDT])
                 case int32UDTMap([Int32: UDT])
                 case uuidUDTMap([Foundation.UUID: UDT])
@@ -725,6 +860,9 @@ extension CassandraClient {
             /// A list of user-defined type values.
             /// Bound by the session from the session keyspace's schema metadata, not when the `Statement` is created.
             public static func udtArray(_ value: [UDT]) -> Value { Value(backing: .udtArray(value)) }
+            /// A set of user-defined type values.
+            /// Bound by the session from the session keyspace's schema metadata, not when the `Statement` is created.
+            public static func udtSet(_ value: [UDT]) -> Value { Value(backing: .udtSet(value)) }
             /// A map from `String` keys to user-defined type values.
             /// Bound by the session from the session keyspace's schema metadata, not when the `Statement` is created.
             public static func stringUDTMap(_ value: [String: UDT]) -> Value { Value(backing: .stringUDTMap(value)) }
@@ -951,7 +1089,7 @@ extension CassandraClient {
             /// Whether this value is a UDT, or a collection of UDTs, that needs schema-resolved binding.
             internal var isUDT: Bool {
                 switch self.backing {
-                case .udt, .udtArray, .stringUDTMap, .int32UDTMap, .uuidUDTMap:
+                case .udt, .udtArray, .udtSet, .stringUDTMap, .int32UDTMap, .uuidUDTMap:
                     return true
                 default:
                     return false
