@@ -205,23 +205,41 @@ extension CassandraClient {
                         at: index
                     )
                 case .int8Array(let array):
-                    result = try self.bindArray(array, at: index)
+                    result = try self.bindCollection(array, collectionType: CASS_COLLECTION_TYPE_LIST, at: index)
                 case .int16Array(let array):
-                    result = try self.bindArray(array, at: index)
+                    result = try self.bindCollection(array, collectionType: CASS_COLLECTION_TYPE_LIST, at: index)
                 case .int32Array(let array):
-                    result = try self.bindArray(array, at: index)
+                    result = try self.bindCollection(array, collectionType: CASS_COLLECTION_TYPE_LIST, at: index)
                 case .int64Array(let array):
-                    result = try self.bindArray(array, at: index)
+                    result = try self.bindCollection(array, collectionType: CASS_COLLECTION_TYPE_LIST, at: index)
                 case .float32Array(let array):
-                    result = try self.bindArray(array, at: index)
+                    result = try self.bindCollection(array, collectionType: CASS_COLLECTION_TYPE_LIST, at: index)
                 case .doubleArray(let array):
-                    result = try self.bindArray(array, at: index)
+                    result = try self.bindCollection(array, collectionType: CASS_COLLECTION_TYPE_LIST, at: index)
                 case .stringArray(let array):
-                    result = try self.bindArray(array, at: index)
+                    result = try self.bindCollection(array, collectionType: CASS_COLLECTION_TYPE_LIST, at: index)
                 case .uuidArray(let array):
-                    result = try self.bindArray(array, at: index)
+                    result = try self.bindCollection(array, collectionType: CASS_COLLECTION_TYPE_LIST, at: index)
                 case .decimalArray(let array):
-                    result = try self.bindArray(array, at: index)
+                    result = try self.bindCollection(array, collectionType: CASS_COLLECTION_TYPE_LIST, at: index)
+                case .int8Set(let set):
+                    result = try self.bindCollection(set, collectionType: CASS_COLLECTION_TYPE_SET, at: index)
+                case .int16Set(let set):
+                    result = try self.bindCollection(set, collectionType: CASS_COLLECTION_TYPE_SET, at: index)
+                case .int32Set(let set):
+                    result = try self.bindCollection(set, collectionType: CASS_COLLECTION_TYPE_SET, at: index)
+                case .int64Set(let set):
+                    result = try self.bindCollection(set, collectionType: CASS_COLLECTION_TYPE_SET, at: index)
+                case .float32Set(let set):
+                    result = try self.bindCollection(set, collectionType: CASS_COLLECTION_TYPE_SET, at: index)
+                case .doubleSet(let set):
+                    result = try self.bindCollection(set, collectionType: CASS_COLLECTION_TYPE_SET, at: index)
+                case .stringSet(let set):
+                    result = try self.bindCollection(set, collectionType: CASS_COLLECTION_TYPE_SET, at: index)
+                case .uuidSet(let set):
+                    result = try self.bindCollection(set, collectionType: CASS_COLLECTION_TYPE_SET, at: index)
+                case .decimalSet(let set):
+                    result = try self.bindCollection(set, collectionType: CASS_COLLECTION_TYPE_SET, at: index)
                 default:
                     result = try self.bindMapCases(parameter, index)
                 }
@@ -266,13 +284,17 @@ extension CassandraClient {
             }
         }
 
-        private func bindArray<T>(_ array: [T], at index: Int) throws -> CassError {
-            guard let collection = cass_collection_new(CASS_COLLECTION_TYPE_LIST, array.count) else {
+        private func bindCollection<C: Collection>(
+            _ elements: C,
+            collectionType: CassCollectionType,
+            at index: Int
+        ) throws -> CassError {
+            guard let collection = cass_collection_new(collectionType, elements.count) else {
                 throw CassandraClient.Error.badParams("Failed to create collection")
             }
             defer { cass_collection_free(collection) }
 
-            for element in array {
+            for element in elements {
                 let appendResult: CassError
                 switch element {
                 case let value as Int8:
@@ -298,7 +320,7 @@ extension CassandraClient {
                         cass_collection_append_decimal(collection, buffer.baseAddress, buffer.count, scale)
                     }
                 default:
-                    throw CassandraClient.Error.badParams("Array of \(T.self) is not supported")
+                    throw CassandraClient.Error.badParams("Collection of \(C.Element.self) is not supported")
                 }
 
                 guard appendResult == CASS_OK else {
@@ -534,6 +556,16 @@ extension CassandraClient {
                 case uuidArray([Foundation.UUID])
                 case decimalArray([Foundation.Decimal])
 
+                case int8Set(Set<Int8>)
+                case int16Set(Set<Int16>)
+                case int32Set(Set<Int32>)
+                case int64Set(Set<Int64>)
+                case float32Set(Set<Float32>)
+                case doubleSet(Set<Double>)
+                case stringSet(Set<String>)
+                case uuidSet(Set<Foundation.UUID>)
+                case decimalSet(Set<Foundation.Decimal>)
+
                 case udt(UDT)
                 case udtArray([UDT])
                 case stringUDTMap([String: UDT])
@@ -717,6 +749,27 @@ extension CassandraClient {
             /// A list of `Decimal` values.
             public static func decimalArray(_ value: [Foundation.Decimal]) -> Value {
                 Value(backing: .decimalArray(value))
+            }
+
+            /// A set of `Int8` values.
+            public static func int8Set(_ value: Set<Int8>) -> Value { Value(backing: .int8Set(value)) }
+            /// A set of `Int16` values.
+            public static func int16Set(_ value: Set<Int16>) -> Value { Value(backing: .int16Set(value)) }
+            /// A set of `Int32` values.
+            public static func int32Set(_ value: Set<Int32>) -> Value { Value(backing: .int32Set(value)) }
+            /// A set of `Int64` values.
+            public static func int64Set(_ value: Set<Int64>) -> Value { Value(backing: .int64Set(value)) }
+            /// A set of `Float32` values.
+            public static func float32Set(_ value: Set<Float32>) -> Value { Value(backing: .float32Set(value)) }
+            /// A set of `Double` values.
+            public static func doubleSet(_ value: Set<Double>) -> Value { Value(backing: .doubleSet(value)) }
+            /// A set of `String` values.
+            public static func stringSet(_ value: Set<String>) -> Value { Value(backing: .stringSet(value)) }
+            /// A set of `UUID` values.
+            public static func uuidSet(_ value: Set<Foundation.UUID>) -> Value { Value(backing: .uuidSet(value)) }
+            /// A set of `Decimal` values.
+            public static func decimalSet(_ value: Set<Foundation.Decimal>) -> Value {
+                Value(backing: .decimalSet(value))
             }
 
             /// A user-defined type value.

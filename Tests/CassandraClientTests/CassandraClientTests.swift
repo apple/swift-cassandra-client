@@ -1506,6 +1506,53 @@ final class Tests: XCTestCase {
         XCTAssertEqual(Array(rows).count, 10)
     }
 
+    func testPreparedStatementSetBinding() async throws {
+        let tableName = "test_sets_\(DispatchTime.now().uptimeNanoseconds)"
+        try await self.cassandraClient.execute(
+            "create table \(tableName) (id int primary key, tags set<text>, scores set<int>, refs set<uuid>);"
+        )
+
+        let insertStmt = try await self.cassandraClient.prepare(
+            "insert into \(tableName) (id, tags, scores, refs) values (?, ?, ?, ?)"
+        )
+        let refA = UUID()
+        let refB = UUID()
+        _ = try await self.cassandraClient.execute(
+            prepared: insertStmt,
+            parameters: [
+                .int32(1),
+                .stringSet(["swift", "cassandra"]),
+                .int32Set([10, 20]),
+                .uuidSet([refA, refB]),
+            ]
+        )
+        _ = try await self.cassandraClient.execute(
+            prepared: insertStmt,
+            parameters: [
+                .int32(2),
+                .stringSet([]),
+                .int32Set([]),
+                .uuidSet([]),
+            ]
+        )
+
+        let rows = try await self.cassandraClient.query("select id, tags, scores, refs from \(tableName);")
+        var byID: [Int32: (Set<String>, Set<Int32>, Set<UUID>)] = [:]
+        for row in rows {
+            let id = try XCTUnwrap(row.column(0)?.int32)
+            let tags = Set(row.column(1)?.stringArray ?? [])
+            let scores = Set(row.column(2)?.int32Array ?? [])
+            let refs = Set(row.column(3)?.uuidArray ?? [])
+            byID[id] = (tags, scores, refs)
+        }
+        XCTAssertEqual(byID[1]?.0, ["swift", "cassandra"])
+        XCTAssertEqual(byID[1]?.1, [10, 20])
+        XCTAssertEqual(byID[1]?.2, [refA, refB])
+        XCTAssertEqual(byID[2]?.0, [])
+        XCTAssertEqual(byID[2]?.1, [])
+        XCTAssertEqual(byID[2]?.2, [])
+    }
+
     func testPreparedStatementMetadata() async throws {
         let tableName = "test_\(DispatchTime.now().uptimeNanoseconds)"
         try await self.cassandraClient.execute(
